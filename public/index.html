@@ -7,26 +7,26 @@
   <script src="/socket.io/socket.io.js"></script>
   <style>
     :root {
-      --bg: #ffffff;
-      --sidebar-bg: #f9f9f9;
-      --card-bg: #ffffff;
-      --card-border: #e5e7eb;
-      --card-border-soft: #f0f0f0;
-      --accent: #3b82f6;
-      --accent-soft: #eaf2fe;
+      --bg: #0b0d12;
+      --sidebar-bg: #0f1117;
+      --card-bg: #151822;
+      --card-border: #262b38;
+      --card-border-soft: #1c202b;
+      --accent: #4f8ef7;
+      --accent-soft: rgba(79,142,247,0.15);
       --accent-text: #ffffff;
-      --secondary-accent: #7c3aed;
-      --danger: #ef4444;
-      --danger-soft: #fdecec;
-      --success: #10b981;
-      --success-soft: #e8f9f3;
-      --warning: #f59e0b;
-      --warning-soft: #fef4e3;
-      --orange: #f97316;
-      --text: #000000;
-      --text-muted: #6b7280;
-      --text-faint: #9ca3af;
-      --soft-surface: #f5f5f5;
+      --secondary-accent: #a78bfa;
+      --danger: #f87171;
+      --danger-soft: rgba(248,113,113,0.15);
+      --success: #34d399;
+      --success-soft: rgba(52,211,153,0.15);
+      --warning: #fbbf24;
+      --warning-soft: rgba(251,191,36,0.15);
+      --orange: #fb923c;
+      --text: #f3f4f6;
+      --text-muted: #9aa1ac;
+      --text-faint: #6b7280;
+      --soft-surface: #1a1d26;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Arial, sans-serif; }
@@ -73,7 +73,7 @@
       font-weight: 800;
       font-size: 1.05rem;
       flex-shrink: 0;
-      box-shadow: 0 4px 12px rgba(14,165,233,0.28);
+      box-shadow: 0 4px 14px rgba(14,165,233,0.35);
     }
     .logo-text { font-size: 1.0rem; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
     .logo-text span { color: var(--text-muted); font-weight: 400; }
@@ -84,15 +84,15 @@
       gap: 0.5rem;
       margin-top: 0.9rem;
       background: var(--success-soft);
-      border: 1px solid #cdf0da;
+      border: 1px solid rgba(52,211,153,0.3);
       padding: 0.4rem 0.7rem;
       border-radius: 20px;
       font-size: 0.73rem;
-      color: #147a3a;
+      color: var(--success);
       font-weight: 600;
     }
     .status-dot { width: 7px; height: 7px; background: var(--success); border-radius: 50%; flex-shrink: 0; }
-    .status-badge.offline { background: var(--danger-soft); border-color: #f6c6cd; color: var(--danger); }
+    .status-badge.offline { background: var(--danger-soft); border-color: rgba(248,113,113,0.3); color: var(--danger); }
     .status-dot.offline { background: var(--danger); }
 
     .sidebar-tabs {
@@ -112,7 +112,7 @@
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      color: #a6aab3;
+      color: var(--text-faint);
       padding: 0.9rem 0.7rem 0.4rem;
     }
     .sidebar-group-label:first-child { padding-top: 0.4rem; }
@@ -124,7 +124,7 @@
     .tab-btn {
       background: transparent;
       border: 1px solid transparent;
-      color: #444851;
+      color: var(--text-muted);
       padding: 0.55rem 0.7rem;
       font-weight: 500;
       font-size: 0.85rem;
@@ -139,7 +139,7 @@
       transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    .tab-btn:hover { background: #eaf2fe; color: var(--accent); }
+    .tab-btn:hover { background: var(--accent-soft); color: var(--accent); }
 
     .tab-btn.active {
       background: var(--accent-soft);
@@ -177,7 +177,7 @@
       border: 1px solid var(--card-border);
       border-radius: 14px;
       padding: 1.5rem;
-      box-shadow: 0 1px 3px rgba(16,24,40,0.05);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
     }
 
     .card h2 {
@@ -194,7 +194,7 @@
     label { font-size: 0.72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
 
     input[type="text"], input[type="number"], input[type="color"], textarea, select {
-      background: #f8f8fa;
+      background: var(--soft-surface);
       border: 1px solid var(--card-border);
       border-radius: 10px;
       padding: 0.7rem 0.9rem;
@@ -205,7 +205,7 @@
       transition: border-color 0.15s;
     }
 
-    input:focus, select:focus, textarea:focus { border-color: var(--accent); background: #fff; }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); background: var(--card-bg); }
 
     button.action-btn {
       background: var(--accent);
@@ -218,17 +218,17 @@
       width: 100%;
       font-size: 0.87rem;
       transition: all 0.15s;
-      box-shadow: 0 2px 8px rgba(59,130,246,0.25);
+      box-shadow: 0 2px 10px rgba(79,142,247,0.3);
     }
 
-    button.action-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(59,130,246,0.32); }
+    button.action-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 16px rgba(79,142,247,0.4); }
     button.action-btn:active { transform: translateY(0); }
-    button.maint-btn { background: var(--warning); box-shadow: none; }
-    button.maint-btn.active { background: var(--danger); }
+    button.maint-btn { background: var(--warning); color: #1a1200; box-shadow: none; }
+    button.maint-btn.active { background: var(--danger); color: #2c0d0d; }
 
     .custom-dropdown { position: relative; width: 100%; }
     .dropdown-header {
-      background: #f8f8fa;
+      background: var(--soft-surface);
       border: 1px solid var(--card-border);
       border-radius: 10px;
       padding: 0.7rem 0.9rem;
@@ -244,14 +244,14 @@
       top: 105%;
       left: 0;
       right: 0;
-      background: #fff;
+      background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 10px;
       max-height: 250px;
       overflow-y: auto;
       z-index: 100;
       padding: 0.5rem;
-      box-shadow: 0 12px 30px rgba(16,24,40,0.15);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.5);
     }
     .dropdown-list.show { display: block; }
     .dropdown-item { padding: 0.55rem; cursor: pointer; border-radius: 6px; font-size: 0.82rem; }
@@ -259,17 +259,17 @@
 
     .switch { position: relative; display: inline-block; width: 42px; height: 22px; }
     .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #d7d8de; transition: 0.2s; border-radius: 22px; }
-    .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: #fff; transition: 0.2s; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #2a2d38; transition: 0.2s; border-radius: 22px; }
+    .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: #cfd2d9; transition: 0.2s; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
     input:checked + .slider { background-color: var(--accent); }
-    input:checked + .slider:before { transform: translateX(20px); }
+    input:checked + .slider:before { transform: translateX(20px); background-color: #fff; }
     .toggle-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.95rem; font-size: 0.87rem; }
 
-    .tag { background: var(--accent-soft); border: 1px solid #c9dffc; padding: 0.28rem 0.7rem; border-radius: 16px; font-size: 0.78rem; display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.15rem; color: #1e40af; }
+    .tag { background: var(--accent-soft); border: 1px solid rgba(79,142,247,0.3); padding: 0.28rem 0.7rem; border-radius: 16px; font-size: 0.78rem; display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.15rem; color: #9dc0fb; }
     .tag span { cursor: pointer; color: var(--danger); font-weight: bold; }
 
     .chatbox {
-      background: #f8f8fa;
+      background: var(--soft-surface);
       border: 1px solid var(--card-border);
       border-radius: 12px;
       height: 420px;
@@ -284,7 +284,7 @@
       justify-content: space-between;
       align-items: flex-start;
       padding: 0.7rem;
-      background: #fff;
+      background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 8px;
       cursor: pointer;
@@ -292,20 +292,20 @@
     }
     .chat-msg:hover { background: var(--accent-soft); }
     .chat-user { font-weight: 700; font-size: 0.82rem; color: var(--text); }
-    .chat-channel { font-size: 0.7rem; background: #eee; padding: 0.12rem 0.45rem; border-radius: 4px; margin-left: 0.4rem; color: var(--text-muted); }
-    .chat-text { font-size: 0.87rem; color: #40444d; margin-top: 0.25rem; }
-    .del-btn { background: var(--danger); border: none; color: white; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-size: 0.72rem; font-weight: 600; }
+    .chat-channel { font-size: 0.7rem; background: var(--card-border-soft); padding: 0.12rem 0.45rem; border-radius: 4px; margin-left: 0.4rem; color: var(--text-muted); }
+    .chat-text { font-size: 0.87rem; color: #c7cad1; margin-top: 0.25rem; }
+    .del-btn { background: var(--danger); border: none; color: #2c0d0d; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-size: 0.72rem; font-weight: 600; }
 
-    .modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(16,20,30,0.45); z-index: 2000; backdrop-filter: blur(3px); align-items: center; justify-content: center; }
+    .modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); z-index: 2000; backdrop-filter: blur(3px); align-items: center; justify-content: center; }
     .modal-overlay.show { display: flex; }
-    .modal { background: #fff; border: 1px solid var(--card-border); border-radius: 16px; padding: 1.75rem; width: 100%; max-width: 460px; box-shadow: 0 25px 50px rgba(16,24,40,0.25); }
+    .modal { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.75rem; width: 100%; max-width: 460px; box-shadow: 0 25px 60px rgba(0,0,0,0.6); }
     .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; }
     .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem; margin-top: 0.9rem; }
 
     #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 3000; display: flex; flex-direction: column; gap: 10px; }
-    .toast { padding: 12px 20px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 0.87rem; box-shadow: 0 10px 25px rgba(16,24,40,0.25); display: flex; align-items: center; gap: 10px; animation: slideIn 0.25s ease; }
-    .toast.success { background: #16a34a; }
-    .toast.error { background: #e0344c; }
+    .toast { padding: 12px 20px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 0.87rem; box-shadow: 0 10px 25px rgba(0,0,0,0.5); display: flex; align-items: center; gap: 10px; animation: slideIn 0.25s ease; }
+    .toast.success { background: #159a67; }
+    .toast.error { background: #c23a3a; }
     @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
     table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
@@ -319,7 +319,7 @@
     .page-logo { width: 46px; height: 46px; border-radius: 12px; background: radial-gradient(circle at 35% 30%, #38bdf8 0%, #0ea5e9 45%, #1e3a8a 100%); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 1.2rem; flex-shrink: 0; }
     .page-header h1 { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.01em; display: flex; align-items: center; gap: 0.6rem; }
     .page-header p { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem; }
-    .live-chip { font-size: 0.68rem; font-weight: 700; background: var(--success-soft); color: #147a3a; padding: 0.15rem 0.55rem; border-radius: 20px; display: inline-flex; align-items: center; gap: 0.3rem; }
+    .live-chip { font-size: 0.68rem; font-weight: 700; background: var(--success-soft); color: var(--success); padding: 0.15rem 0.55rem; border-radius: 20px; display: inline-flex; align-items: center; gap: 0.3rem; }
 
     .section-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 0.75rem; }
 
@@ -334,15 +334,15 @@
     .modcenter-header p { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem; }
 
     .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
-    .stat-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 1.25rem 1.4rem; box-shadow: 0 1px 3px rgba(16,24,40,0.05); }
+    .stat-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 1.25rem 1.4rem; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
     .stat-label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 0.6rem; }
     .stat-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
     .stat-value { font-size: 1.9rem; font-weight: 800; }
 
     .filter-bar { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; }
-    .pill-toggle { display: flex; background: #eaf2fe; border: 1px solid var(--card-border); border-radius: 10px; padding: 0.25rem; gap: 0.2rem; }
+    .pill-toggle { display: flex; background: var(--soft-surface); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.25rem; gap: 0.2rem; }
     .pill-btn { background: transparent; border: none; color: var(--text-muted); font-size: 0.8rem; font-weight: 600; padding: 0.5rem 0.9rem; border-radius: 8px; cursor: pointer; transition: all 0.15s; }
-    .pill-btn.active { background: #fff; color: var(--accent); box-shadow: 0 1px 3px rgba(16,24,40,0.1); }
+    .pill-btn.active { background: var(--card-bg); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
     .filter-search { flex: 1; min-width: 200px; }
 
     .activity-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--card-border); }
@@ -353,20 +353,20 @@
     .activity-badge.warn { background: var(--warning-soft); color: var(--warning); }
     .activity-badge.kick { background: var(--accent-soft); color: var(--accent); }
     .status-pill { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; padding: 0.15rem 0.5rem; border-radius: 5px; background: var(--success-soft); color: var(--success); margin-left: 0.4rem; }
-    .status-pill.revoked { background: #f0f0f2; color: var(--text-muted); }
+    .status-pill.revoked { background: var(--card-border-soft); color: var(--text-muted); }
     .activity-target { font-weight: 700; font-size: 0.9rem; }
-    .activity-reason { font-size: 0.83rem; color: #40444d; margin-top: 0.2rem; }
+    .activity-reason { font-size: 0.83rem; color: #c7cad1; margin-top: 0.2rem; }
     .activity-meta { font-size: 0.72rem; color: var(--text-muted); margin-top: 0.4rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-    .platform-chip { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; padding: 0.1rem 0.45rem; border-radius: 5px; background: #eee; }
+    .platform-chip { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; padding: 0.1rem 0.45rem; border-radius: 5px; background: var(--card-border-soft); }
     .revoke-btn { background: transparent; border: 1px solid var(--card-border); color: var(--text-muted); padding: 0.4rem 0.7rem; border-radius: 8px; cursor: pointer; font-size: 0.72rem; font-weight: 600; flex-shrink: 0; transition: all 0.15s; }
     .revoke-btn:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
 
     .action-type-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 1.15rem; }
-    .action-type-btn { background: #f8f8fa; border: 1px solid var(--card-border); color: var(--text-muted); padding: 0.65rem 0.4rem; border-radius: 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; text-align: center; transition: all 0.15s; }
+    .action-type-btn { background: var(--soft-surface); border: 1px solid var(--card-border); color: var(--text-muted); padding: 0.65rem 0.4rem; border-radius: 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; text-align: center; transition: all 0.15s; }
     .action-type-btn.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
 
     .activity-row { display: flex; gap: 0.9rem; align-items: flex-start; flex: 1; min-width: 0; }
-    .activity-icon-circle { width: 34px; height: 34px; border-radius: 50%; background: #f3f2f6; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
+    .activity-icon-circle { width: 34px; height: 34px; border-radius: 50%; background: var(--soft-surface); display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
     .icon-btn { background: transparent; border: 1px solid var(--card-border); color: var(--text-muted); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; flex-shrink: 0; transition: all 0.15s; }
     .icon-btn:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
   </style>
@@ -448,6 +448,7 @@
         <button class="tab-btn" onclick="switchTab('loa', this)">🌴 LOA Requests</button>
         <button class="tab-btn" onclick="switchTab('announcer', this)">✉️ Messages</button>
         <button class="tab-btn" onclick="switchTab('audit', this)">📜 Audit Logs</button>
+        <button class="tab-btn" onclick="switchTab('logging', this)">📝 Logging</button>
 
         <div class="sidebar-group-label">Roblox</div>
         <button class="tab-btn" onclick="switchTab('bindings', this)">🔗 Bindings</button>
@@ -517,7 +518,7 @@
 
         <div id="editAppealQuestionsList" style="margin-bottom:1.1rem;"></div>
 
-        <div style="background:#f8f8fa; border:1px solid var(--card-border); border-radius:10px; padding:0.9rem; margin-bottom:1.1rem;">
+        <div style="background:var(--soft-surface); border:1px solid var(--card-border); border-radius:10px; padding:0.9rem; margin-bottom:1.1rem;">
           <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-bottom:0.6rem;">Add a Question</div>
           <div class="input-group"><label>Question</label><input type="text" id="newQuestionLabel" placeholder="e.g. Why should you be unbanned?"></div>
           <div class="modal-grid">
@@ -676,7 +677,7 @@
           <p>Manage bans, mutes, and warnings across all platforms</p>
         </div>
         <div style="display:flex; gap:0.6rem;">
-          <button class="action-btn" style="width:auto; background:#fff; color:var(--text); border:1px solid var(--card-border); box-shadow:none;" onclick="openModSetupModal()">⚙️ Setup</button>
+          <button class="action-btn" style="width:auto; background:var(--soft-surface); color:var(--text); border:1px solid var(--card-border); box-shadow:none;" onclick="openModSetupModal()">⚙️ Setup</button>
           <button class="action-btn" style="width:auto; display:flex; align-items:center; gap:0.4rem;" onclick="openCreateActionModal()">＋ Create Action</button>
         </div>
       </div>
@@ -730,10 +731,10 @@
           </div>
           <button onclick="closeModSetupModal()" style="background:transparent; border:none; color:var(--text); font-size:1.2rem; cursor:pointer;">&times;</button>
         </div>
-        <div style="background:var(--accent-soft); border:1px solid #c9dffc; border-radius:12px; padding:1rem; margin-bottom:0.9rem;">
+        <div style="background:var(--accent-soft); border:1px solid rgba(79,142,247,0.3); border-radius:12px; padding:1rem; margin-bottom:0.9rem;">
           <div style="font-weight:700; font-size:0.9rem; margin-bottom:0.4rem;">🔌 MessagingService + Lua Handler</div>
-          <div style="font-size:0.82rem; color:#40444d; margin-bottom:0.6rem;">Actions are published from this dashboard to your live Roblox servers over MessagingService, and carried out by <code>ApexAdminHandler.lua</code> in ServerScriptService.</div>
-          <ul style="font-size:0.8rem; color:#40444d; padding-left:1.1rem; line-height:1.6;">
+          <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.6rem;">Actions are published from this dashboard to your live Roblox servers over MessagingService, and carried out by <code>ApexAdminHandler.lua</code> in ServerScriptService.</div>
+          <ul style="font-size:0.8rem; color:var(--text-muted); padding-left:1.1rem; line-height:1.6;">
             <li>Real-time delivery to live servers</li>
             <li>Supports bans, unbans, kicks, mutes, and unmutes</li>
             <li>Requires the game script to be installed and the game published</li>
@@ -868,7 +869,7 @@
       <div class="card">
         <h2>💬 Live Streamed Chatlogs & Filters</h2>
 
-        <div id="chatOfflineBanner" style="display:none; background:var(--danger-soft); border:1px solid #f6c6cd; color:var(--danger); border-radius:10px; padding:0.7rem 1rem; font-size:0.83rem; font-weight:600; margin-bottom:1rem;">
+        <div id="chatOfflineBanner" style="display:none; background:var(--danger-soft); border:1px solid rgba(248,113,113,0.3); color:var(--danger); border-radius:10px; padding:0.7rem 1rem; font-size:0.83rem; font-weight:600; margin-bottom:1rem;">
           ⚠️ Bot is currently offline/disconnected — new messages won't come in until it reconnects.
         </div>
 
@@ -1046,6 +1047,34 @@
       </div>
     </div>
 
+    <div id="tab-logging" class="tab-content">
+      <div class="grid">
+        <div class="card">
+          <h2>📝 Logging</h2>
+          <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+            Log message edits/deletes, member joins/leaves/bans, and role/channel changes to a Discord channel.
+          </div>
+          <div class="toggle-row"><span>Enable Logging</span><label class="switch"><input type="checkbox" id="log_enabled"><span class="slider"></span></label></div>
+          <div class="input-group"><label>Log Channel</label><select id="log_channelSelect"></select></div>
+          <button class="action-btn" onclick="saveLoggingSettings()">Save</button>
+        </div>
+
+        <div class="card">
+          <h2>⚙️ Event Toggles</h2>
+          <div class="toggle-row"><span>Message Deleted</span><label class="switch"><input type="checkbox" id="log_ev_messageDelete"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Message Edited</span><label class="switch"><input type="checkbox" id="log_ev_messageEdit"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Member Joined</span><label class="switch"><input type="checkbox" id="log_ev_memberJoin"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Member Left</span><label class="switch"><input type="checkbox" id="log_ev_memberLeave"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Member Banned</span><label class="switch"><input type="checkbox" id="log_ev_memberBan"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Member Unbanned</span><label class="switch"><input type="checkbox" id="log_ev_memberUnban"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Role Created</span><label class="switch"><input type="checkbox" id="log_ev_roleCreate"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Role Deleted</span><label class="switch"><input type="checkbox" id="log_ev_roleDelete"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Channel Created</span><label class="switch"><input type="checkbox" id="log_ev_channelCreate"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Channel Deleted</span><label class="switch"><input type="checkbox" id="log_ev_channelDelete"><span class="slider"></span></label></div>
+        </div>
+      </div>
+    </div>
+
     <!-- TAB 8: COMMAND MANAGER -->
     <div id="tab-commands" class="tab-content">
       <div class="card">
@@ -1183,7 +1212,7 @@
       'livechat': 'chatlogs', 'chatlogs': 'chatlogs',
       'moderation': 'modcenter', 'modcenter': 'modcenter',
       'automod': 'automod', 'remotemod': 'remotemod', 'gamemanager': 'gamemanager',
-      'bypasses': 'bypasses', 'analytics': 'analytics', 'audit': 'audit',
+      'bypasses': 'bypasses', 'analytics': 'analytics', 'audit': 'audit', 'logging': 'logging',
       'commands': 'commands', 'announcer': 'announcer', 'economy': 'economy',
       'tickets': 'tickets', 'database': 'database', 'webhooks': 'webhooks',
       'developer': 'developer', 'landingpage': 'landingpage', 'joinroles': 'joinroles',
@@ -1362,7 +1391,7 @@
             rtContainer.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted)">No roast targets set.</div>';
           } else {
             targets.forEach(id => {
-              rtContainer.innerHTML += `<div class="tag" style="background:var(--danger-soft); color:var(--danger); border-color:#f6c6cd;">${id} <span onclick="removeRoastTarget('${id}')">&times;</span></div>`;
+              rtContainer.innerHTML += `<div class="tag" style="background:var(--danger-soft); color:var(--danger); border-color:rgba(248,113,113,0.3);">${id} <span onclick="removeRoastTarget('${id}')">&times;</span></div>`;
             });
           }
         }
@@ -1407,6 +1436,17 @@
             roastChannelSelect.innerHTML += `<option value="${c.id}">#${c.name}</option>`;
           });
         }
+
+        const logChannelSelect = document.getElementById('log_channelSelect');
+        if (logChannelSelect) {
+          logChannelSelect.innerHTML = '<option value="">-- Select a channel --</option>';
+          (data.channelsList || []).forEach(c => {
+            logChannelSelect.innerHTML += `<option value="${c.id}">#${c.name}</option>`;
+          });
+          if (data.botState.logging && data.botState.logging.channelId) {
+            logChannelSelect.value = data.botState.logging.channelId;
+          }
+        }
       } catch (e) { console.error('[Apex] Channel dropdowns render failed:', e); }
 
       try {
@@ -1434,6 +1474,17 @@
           document.getElementById('gr_gifUrl').value = gr.gifUrl;
         }
       } catch (e) { console.error('[Apex] GIF Responder render failed:', e); }
+
+      try {
+        const log = data.botState.logging;
+        if (log) {
+          document.getElementById('log_enabled').checked = log.enabled;
+          Object.keys(log.events || {}).forEach(key => {
+            const el = document.getElementById(`log_ev_${key}`);
+            if (el) el.checked = log.events[key];
+          });
+        }
+      } catch (e) { console.error('[Apex] Logging render failed:', e); }
 
       try {
         if (data.auditLogs && data.auditLogs.length > 0) {
@@ -1672,11 +1723,11 @@
             <div style="display:flex; gap:0.5rem; flex-shrink:0;">
               <button class="revoke-btn" onclick="openAppealResponsesModal('${f.id}')">Responses (${f.responseCount})</button>
               <button class="revoke-btn" onclick="openEditAppealFormModal('${f.id}')">Edit</button>
-              <button class="revoke-btn" style="color:var(--danger); border-color:#f6c6cd;" onclick="deleteAppealForm('${f.id}', '${f.title.replace(/'/g, "\\'")}')">Delete</button>
+              <button class="revoke-btn" style="color:var(--danger); border-color:rgba(248,113,113,0.3);" onclick="deleteAppealForm('${f.id}', '${f.title.replace(/'/g, "\\'")}')">Delete</button>
             </div>
           </div>
           ${f.status === 'published' ? `
-            <div style="display:flex; align-items:center; gap:0.5rem; margin-top:1rem; background:#f8f8fa; border:1px solid var(--card-border); border-radius:10px; padding:0.6rem 0.8rem;">
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-top:1rem; background:var(--soft-surface); border:1px solid var(--card-border); border-radius:10px; padding:0.6rem 0.8rem;">
               <span style="font-size:0.8rem; color:var(--text-muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${url}</span>
               <button class="revoke-btn" onclick="copyAppealUrl('${url}')">Copy</button>
               <button class="revoke-btn" onclick="window.open('${url}', '_blank')">Open</button>
@@ -1908,11 +1959,11 @@
                 <div style="font-size:0.8rem; color:var(--text-muted); margin-top:0.2rem;">${r.startDate} → ${r.endDate}</div>
               </div>
               <div style="display:flex; gap:0.5rem;">
-                <button class="revoke-btn" style="color:var(--danger); border-color:#f6c6cd;" onclick="declineLoaRequest('${r.id}', this)">Decline</button>
+                <button class="revoke-btn" style="color:var(--danger); border-color:rgba(248,113,113,0.3);" onclick="declineLoaRequest('${r.id}', this)">Decline</button>
                 <button class="action-btn" style="width:auto; background:var(--success);" onclick="approveLoaRequest('${r.id}', this)">Accept</button>
               </div>
             </div>
-            <div style="margin-top:0.9rem; background:#f8f8fa; border:1px solid var(--card-border); border-radius:10px; padding:0.8rem;">
+            <div style="margin-top:0.9rem; background:var(--soft-surface); border:1px solid var(--card-border); border-radius:10px; padding:0.8rem;">
               <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:0.3rem;">Reason</div>
               <div style="font-size:0.87rem;">${r.reason}</div>
               ${r.reasonSummary ? `
@@ -2009,6 +2060,32 @@
           enabled: document.getElementById('gr_enabled').checked,
           targetUserId: document.getElementById('gr_targetUserId').value,
           gifUrl: document.getElementById('gr_gifUrl').value
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        renderDashboard(data.payload);
+        showToast(data.message, 'success');
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function saveLoggingSettings() {
+      const eventKeys = ['messageDelete', 'messageEdit', 'memberJoin', 'memberLeave', 'memberBan', 'memberUnban', 'roleCreate', 'roleDelete', 'channelCreate', 'channelDelete'];
+      const events = {};
+      eventKeys.forEach(key => {
+        const el = document.getElementById(`log_ev_${key}`);
+        if (el) events[key] = el.checked;
+      });
+
+      const res = await fetch('/api/logging/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('log_enabled').checked,
+          channelId: document.getElementById('log_channelSelect').value,
+          events
         })
       });
       const data = await res.json();

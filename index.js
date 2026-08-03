@@ -31,7 +31,7 @@ app.get('/appeal/:slug', (req, res) => {
 // landing on the right tab instead of always resetting to the Dashboard.
 const DASHBOARD_TAB_SLUGS = [
   'dashboard', 'livechat', 'automod', 'moderation', 'remotemod', 'gamemanager',
-  'bypasses', 'analytics', 'audit', 'commands', 'announcer', 'economy',
+  'bypasses', 'analytics', 'audit', 'logging', 'commands', 'announcer', 'economy',
   'tickets', 'database', 'webhooks', 'developer', 'landingpage', 'joinroles',
   'applications', 'appeals', 'staffmanagement', 'bindings', 'groupmanager', 'loa'
 ];
@@ -119,6 +119,22 @@ let botState = {
     enabled: true,
     targetUserId: '1117598669013786665', // Jackluke010798
     gifUrl: '' // set this from the AutoMod tab — a direct GIF link or a Tenor/Giphy page link
+  },
+  logging: {
+    enabled: false,
+    channelId: null,
+    events: {
+      messageDelete: true,
+      messageEdit: true,
+      memberJoin: true,
+      memberLeave: true,
+      memberBan: true,
+      memberUnban: true,
+      roleCreate: true,
+      roleDelete: true,
+      channelCreate: true,
+      channelDelete: true
+    }
   }
 };
 
@@ -812,6 +828,132 @@ function updatePresence() {
   }
 }
 
+// ===================================================================
+// LOGGING — full server event log posted to a configured channel.
+// Each event type can be toggled independently from the Logging tab.
+// ===================================================================
+
+async function sendLogEvent(eventKey, embed) {
+  if (!botState.logging.enabled) return;
+  if (!botState.logging.events[eventKey]) return;
+  if (!botState.logging.channelId) return;
+
+  try {
+    const channel = await client.channels.fetch(botState.logging.channelId).catch(() => null);
+    if (!channel) return;
+    await channel.send({ embeds: [embed] });
+  } catch (err) {
+    console.error('[LOGGING] Failed to send log event:', err.message);
+  }
+}
+
+client.on('messageDelete', async (message) => {
+  if (!message.guild || message.author?.bot) return;
+  const embed = new EmbedBuilder()
+    .setTitle('🗑️ Message Deleted')
+    .addFields(
+      { name: 'Author', value: `${message.author?.tag || 'Unknown'} (${message.author?.id || '?'})` },
+      { name: 'Channel', value: `<#${message.channel.id}>` },
+      { name: 'Content', value: message.content ? message.content.slice(0, 1000) : '*(no cached content)*' }
+    )
+    .setColor('#ef4444')
+    .setTimestamp();
+  await sendLogEvent('messageDelete', embed);
+});
+
+client.on('messageUpdate', async (oldMessage, newMessage) => {
+  if (!newMessage.guild || newMessage.author?.bot) return;
+  if (oldMessage.content === newMessage.content) return; // ignore embed-only updates, pins, etc.
+  const embed = new EmbedBuilder()
+    .setTitle('✏️ Message Edited')
+    .addFields(
+      { name: 'Author', value: `${newMessage.author?.tag || 'Unknown'} (${newMessage.author?.id || '?'})` },
+      { name: 'Channel', value: `<#${newMessage.channel.id}>` },
+      { name: 'Before', value: oldMessage.content ? oldMessage.content.slice(0, 500) : '*(no cached content)*' },
+      { name: 'After', value: newMessage.content ? newMessage.content.slice(0, 500) : '*(empty)*' }
+    )
+    .setColor('#fbbf24')
+    .setTimestamp();
+  await sendLogEvent('messageEdit', embed);
+});
+
+client.on('guildMemberAdd', async (member) => {
+  const embed = new EmbedBuilder()
+    .setTitle('📥 Member Joined')
+    .setDescription(`${member.user.tag} (${member.id})`)
+    .addFields({ name: 'Account Created', value: `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>` })
+    .setColor('#34d399')
+    .setThumbnail(member.user.displayAvatarURL())
+    .setTimestamp();
+  await sendLogEvent('memberJoin', embed);
+});
+
+client.on('guildMemberRemove', async (member) => {
+  const embed = new EmbedBuilder()
+    .setTitle('📤 Member Left')
+    .setDescription(`${member.user.tag} (${member.id})`)
+    .setColor('#9aa1ac')
+    .setThumbnail(member.user.displayAvatarURL())
+    .setTimestamp();
+  await sendLogEvent('memberLeave', embed);
+});
+
+client.on('guildBanAdd', async (ban) => {
+  const embed = new EmbedBuilder()
+    .setTitle('🔨 Member Banned')
+    .setDescription(`${ban.user.tag} (${ban.user.id})`)
+    .setColor('#ef4444')
+    .setTimestamp();
+  await sendLogEvent('memberBan', embed);
+});
+
+client.on('guildBanRemove', async (ban) => {
+  const embed = new EmbedBuilder()
+    .setTitle('✅ Member Unbanned')
+    .setDescription(`${ban.user.tag} (${ban.user.id})`)
+    .setColor('#34d399')
+    .setTimestamp();
+  await sendLogEvent('memberUnban', embed);
+});
+
+client.on('roleCreate', async (role) => {
+  const embed = new EmbedBuilder()
+    .setTitle('➕ Role Created')
+    .setDescription(`**${role.name}** (${role.id})`)
+    .setColor('#4f8ef7')
+    .setTimestamp();
+  await sendLogEvent('roleCreate', embed);
+});
+
+client.on('roleDelete', async (role) => {
+  const embed = new EmbedBuilder()
+    .setTitle('➖ Role Deleted')
+    .setDescription(`**${role.name}** (${role.id})`)
+    .setColor('#ef4444')
+    .setTimestamp();
+  await sendLogEvent('roleDelete', embed);
+});
+
+client.on('channelCreate', async (channel) => {
+  if (!channel.guild) return;
+  const embed = new EmbedBuilder()
+    .setTitle('➕ Channel Created')
+    .setDescription(`**#${channel.name}** (${channel.id})`)
+    .setColor('#4f8ef7')
+    .setTimestamp();
+  await sendLogEvent('channelCreate', embed);
+});
+
+client.on('channelDelete', async (channel) => {
+  if (!channel.guild) return;
+  const embed = new EmbedBuilder()
+    .setTitle('➖ Channel Deleted')
+    .setDescription(`**#${channel.name}** (${channel.id})`)
+    .setColor('#ef4444')
+    .setTimestamp();
+  await sendLogEvent('channelDelete', embed);
+});
+
 client.on('messageCreate', async (message) => {
   if (message.author.bot || !message.guild) return;
 
@@ -987,6 +1129,16 @@ app.post('/api/gif-responder/update', (req, res) => {
   if (gifUrl !== undefined) botState.gifResponder.gifUrl = gifUrl.trim();
   addAuditLog('GIF_RESPONDER_CONFIG', 'Updated GIF Responder settings.');
   res.json({ success: true, message: 'GIF Responder settings saved!', payload: getPayload() });
+});
+
+// 3D. UPDATE LOGGING CONFIG
+app.post('/api/logging/update', (req, res) => {
+  const { enabled, channelId, events } = req.body;
+  if (enabled !== undefined) botState.logging.enabled = !!enabled;
+  if (channelId !== undefined) botState.logging.channelId = channelId || null;
+  if (events !== undefined) botState.logging.events = { ...botState.logging.events, ...events };
+  addAuditLog('LOGGING_CONFIG', 'Updated Logging settings.');
+  res.json({ success: true, message: 'Logging settings saved!', payload: getPayload() });
 });
 
 // 4. UPDATE BYPASS ROLES & CHANNELS
