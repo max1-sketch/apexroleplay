@@ -336,6 +336,13 @@ function setCooldown(userId, type, ms) {
   saveEconomy();
 }
 
+function clearCooldown(userId, type) {
+  if (economyCooldowns[userId]) {
+    delete economyCooldowns[userId][type];
+    saveEconomy();
+  }
+}
+
 // ===================================================================
 // LEAVE OF ABSENCE (LOA) SYSTEM
 // Staff submit a request via /loa submit -> shows up on the dashboard's
@@ -752,7 +759,7 @@ client.on('interactionCreate', async (interaction) => {
 
   const ctx = {
     addAuditLog, userWarnings, botState, publishToRoblox,
-    getBalance, setBalance, addBalance, getCooldown, setCooldown,
+    getBalance, setBalance, addBalance, getCooldown, setCooldown, clearCooldown,
     getAllBalances: () => economyBalances,
     getShields, addShields, useShieldCharge,
     submitLoaRequest

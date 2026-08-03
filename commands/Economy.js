@@ -322,8 +322,6 @@ module.exports = [
         return interaction.reply({ content: `❌ ${target.username} is too broke to be worth stealing from (needs at least 50 ${currency}).`, ephemeral: true });
       }
 
-      ctx.setCooldown(thief.id, 'steal', 45 * 60 * 1000);
-
       if (ctx.useShieldCharge(target.id)) {
         const embed = new EmbedBuilder()
           .setTitle('🛡️ Attempt Blocked')
@@ -358,6 +356,7 @@ module.exports = [
       collector.on('collect', async (buttonInteraction) => {
         const clickedIndex = parseInt(buttonInteraction.customId.split('_')[1], 10);
         const success = clickedIndex === correctIndex;
+        ctx.setCooldown(thief.id, 'steal', 45 * 60 * 1000); // only applies once they actually play
 
         const disabledRow = new ActionRowBuilder().addComponents(
           shuffled.map((label, i) =>
@@ -435,6 +434,157 @@ module.exports = [
       ctx.addAuditLog('ECONOMY_CONFIG', `${interaction.user.tag} set ${item.name} price to ${price}`);
 
       await interaction.reply(`✅ **${item.name}** is now **${price.toLocaleString()}** ${ctx.botState.economy.currencyName}.`);
+    }
+  },
+  {
+    data: new SlashCommandBuilder()
+      .setName('inventory')
+      .setDescription('Check how many protection shield charges you have'),
+    async execute(interaction, ctx) {
+      if (!ctx.botState.economy.enabled) return interaction.reply({ content: '❌ Economy is currently disabled.', ephemeral: true });
+      const shields = ctx.getShields(interaction.user.id);
+      const embed = new EmbedBuilder()
+        .setTitle(`🎒 ${interaction.user.username}'s Inventory`)
+        .setDescription(`🛡️ **${shields}** shield charge${shields === 1 ? '' : 's'} — each blocks one incoming \`/rob\` or \`/steal\` attempt.`)
+        .setColor('#3b82f6');
+      await interaction.reply({ embeds: [embed] });
+    }
+  },
+  {
+    data: new SlashCommandBuilder()
+      .setName('transfer')
+      .setDescription('Send coins to another player, no hacking required')
+      .addUserOption(o => o.setName('user').setDescription('Who to send coins to').setRequired(true))
+      .addIntegerOption(o => o.setName('amount').setDescription('How many coins to send').setRequired(true)),
+    async execute(interaction, ctx) {
+      if (!ctx.botState.economy.enabled) return interaction.reply({ content: '❌ Economy is currently disabled.', ephemeral: true });
+      const sender = interaction.user;
+      const recipient = interaction.options.getUser('user');
+      const amount = interaction.options.getInteger('amount');
+      const currency = ctx.botState.economy.currencyName;
+
+      if (recipient.id === sender.id) return interaction.reply({ content: "❌ You can't send coins to yourself.", ephemeral: true });
+      if (recipient.bot) return interaction.reply({ content: "❌ You can't send coins to a bot.", ephemeral: true });
+      if (amount <= 0) return interaction.reply({ content: '❌ Amount must be positive.', ephemeral: true });
+
+      const senderBalance = ctx.getBalance(sender.id);
+      if (senderBalance < amount) {
+        return interaction.reply({ content: `❌ You only have **${senderBalance.toLocaleString()}** ${currency}.`, ephemeral: true });
+      }
+
+      ctx.addBalance(sender.id, -amount);
+      ctx.addBalance(recipient.id, amount);
+      ctx.addAuditLog('ECONOMY_TRANSFER', `${sender.tag} sent ${amount} ${currency} to ${recipient.tag}`);
+
+      await interaction.reply(`✅ Sent **${amount.toLocaleString()}** ${currency} to **${recipient.username}**.`);
+    }
+  },
+  {
+    data: new SlashCommandBuilder()
+      .setName('crime')
+      .setDescription('Pull off a riskier job for bigger money — higher payout, real chance of getting caught'),
+    async execute(interaction, ctx) {
+      if (!ctx.botState.economy.enabled) return interaction.reply({ content: '❌ Economy is currently disabled.', ephemeral: true });
+      const userId = interaction.user.id;
+      const cooldown = ctx.getCooldown(userId, 'crime');
+      const currency = ctx.botState.economy.currencyName;
+
+      if (Date.now() < cooldown) {
+        const mins = Math.ceil((cooldown - Date.now()) / (60 * 1000));
+        return interaction.reply({ content: `⏳ Keep a low profile — try again in ${mins}m.`, ephemeral: true });
+      }
+
+      ctx.setCooldown(userId, 'crime', 40 * 60 * 1000);
+
+      const success = Math.random() < 0.65; // 65% success — riskier than /work but better payout
+      if (success) {
+        const earnings = Math.floor(Math.random() * 200) + 100; // 100-300
+        ctx.addBalance(userId, earnings);
+        await interaction.reply(`💰 The job went off without a hitch — you pulled in **${earnings}** ${currency}!`);
+      } else {
+        const fine = Math.floor(Math.random() * 120) + 50; // 50-170
+        ctx.addBalance(userId, -fine);
+        await interaction.reply(`🚔 You got caught red-handed — paid **${fine}** ${currency} in fines.`);
+      }
+    }
+  },
+  {
+    data: new SlashCommandBuilder()
+      .setName('coinflip')
+      .setDescription('Bet coins on a coin flip — double or nothing')
+      .addIntegerOption(o => o.setName('amount').setDescription('How many coins to bet').setRequired(true)),
+    async execute(interaction, ctx) {
+      if (!ctx.botState.economy.enabled) return interaction.reply({ content: '❌ Economy is currently disabled.', ephemeral: true });
+      const userId = interaction.user.id;
+      const amount = interaction.options.getInteger('amount');
+      const currency = ctx.botState.economy.currencyName;
+
+      if (amount <= 0) return interaction.reply({ content: '❌ Bet must be positive.', ephemeral: true });
+      const balance = ctx.getBalance(userId);
+      if (balance < amount) {
+        return interaction.reply({ content: `❌ You only have **${balance.toLocaleString()}** ${currency}.`, ephemeral: true });
+      }
+
+      const win = Math.random() < 0.5;
+      if (win) {
+        ctx.addBalance(userId, amount);
+        await interaction.reply(`🪙 **Heads!** You won — +**${amount.toLocaleString()}** ${currency}. New balance: **${ctx.getBalance(userId).toLocaleString()}**.`);
+      } else {
+        ctx.addBalance(userId, -amount);
+        await interaction.reply(`🪙 **Tails.** You lost — -**${amount.toLocaleString()}** ${currency}. New balance: **${ctx.getBalance(userId).toLocaleString()}**.`);
+      }
+    }
+  },
+  {
+    data: new SlashCommandBuilder()
+      .setName('cooldowns')
+      .setDescription('Check your remaining cooldowns for work, daily, crime, rob, and steal'),
+    async execute(interaction, ctx) {
+      const userId = interaction.user.id;
+      const types = ['work', 'daily', 'crime', 'rob', 'steal'];
+      const lines = types.map(type => {
+        const cd = ctx.getCooldown(userId, type);
+        const remaining = cd - Date.now();
+        const status = remaining > 0 ? `⏳ ${Math.ceil(remaining / (60 * 1000))}m left` : '✅ Ready';
+        return `**/${type}** — ${status}`;
+      });
+      const embed = new EmbedBuilder()
+        .setTitle('⏱️ Your Cooldowns')
+        .setDescription(lines.join('\n'))
+        .setColor('#3b82f6');
+      await interaction.reply({ embeds: [embed], ephemeral: true });
+    }
+  },
+  {
+    data: new SlashCommandBuilder()
+      .setName('resetcooldown')
+      .setDescription('[Restricted] Clear a user\'s economy cooldown')
+      .addUserOption(o => o.setName('user').setDescription('User to reset').setRequired(true))
+      .addStringOption(o => o.setName('type').setDescription('Which cooldown to clear').setRequired(true)
+        .addChoices(
+          { name: 'Work', value: 'work' },
+          { name: 'Daily', value: 'daily' },
+          { name: 'Crime', value: 'crime' },
+          { name: 'Rob', value: 'rob' },
+          { name: 'Steal', value: 'steal' },
+          { name: 'All', value: 'all' }
+        ))
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+    async execute(interaction, ctx) {
+      if (interaction.user.id !== ECONOMY_OWNER_ID) {
+        return interaction.reply({ content: '❌ This command is restricted.', ephemeral: true });
+      }
+      const target = interaction.options.getUser('user');
+      const type = interaction.options.getString('type');
+
+      if (type === 'all') {
+        ['work', 'daily', 'crime', 'rob', 'steal'].forEach(t => ctx.clearCooldown(target.id, t));
+      } else {
+        ctx.clearCooldown(target.id, type);
+      }
+
+      ctx.addAuditLog('ECONOMY_COOLDOWN_RESET', `${interaction.user.tag} cleared ${target.tag}'s ${type} cooldown`);
+      await interaction.reply(`✅ Cleared **${target.username}**'s ${type === 'all' ? 'cooldowns' : `\`${type}\` cooldown`}.`);
     }
   },
 ];
