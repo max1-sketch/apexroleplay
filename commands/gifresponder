@@ -1,0 +1,28 @@
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+
+module.exports = [
+  {
+    data: new SlashCommandBuilder()
+      .setName('gifresponder')
+      .setDescription('Toggle the auto-GIF responder on or off')
+      .addSubcommand(sub => sub.setName('enable').setDescription('Turn the GIF responder on'))
+      .addSubcommand(sub => sub.setName('disable').setDescription('Turn the GIF responder off'))
+      .addSubcommand(sub => sub.setName('status').setDescription('Check whether it\'s currently on or off'))
+      .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+    async execute(interaction, ctx) {
+      const sub = interaction.options.getSubcommand();
+      const gr = ctx.botState.gifResponder;
+
+      if (sub === 'status') {
+        return interaction.reply({
+          content: `GIF Responder is currently **${gr.enabled ? 'ON' : 'OFF'}**, targeting user ID \`${gr.targetUserId}\`.${gr.gifUrl ? '' : '\n⚠️ No GIF URL is set yet — set one from the AutoMod tab on the dashboard.'}`,
+          ephemeral: true
+        });
+      }
+
+      gr.enabled = sub === 'enable';
+      ctx.addAuditLog('GIF_RESPONDER_TOGGLE', `${interaction.user.tag} turned the GIF responder ${gr.enabled ? 'ON' : 'OFF'}`);
+      await interaction.reply({ content: `✅ GIF Responder turned **${gr.enabled ? 'ON' : 'OFF'}**.`, ephemeral: true });
+    }
+  }
+];
