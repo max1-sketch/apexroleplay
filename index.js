@@ -25,6 +25,22 @@ app.get('/appeal/:slug', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'appeal.html'));
 });
 
+// Direct-navigation dashboard tab URLs (e.g. /livechat, /moderation) — all
+// serve the same index.html; the page's own JS reads the path and opens
+// the matching tab. Keeps a normal page refresh / typed URL / shared link
+// landing on the right tab instead of always resetting to the Dashboard.
+const DASHBOARD_TAB_SLUGS = [
+  'dashboard', 'livechat', 'automod', 'moderation', 'remotemod', 'gamemanager',
+  'bypasses', 'analytics', 'audit', 'commands', 'announcer', 'economy',
+  'tickets', 'database', 'webhooks', 'developer', 'landingpage', 'joinroles',
+  'applications', 'appeals', 'staffmanagement', 'bindings', 'groupmanager', 'loa'
+];
+DASHBOARD_TAB_SLUGS.forEach(slug => {
+  app.get(`/${slug}`, (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  });
+});
+
 const server = http.createServer(app);
 const io = new Server(server);
 

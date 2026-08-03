@@ -1175,17 +1175,44 @@
       document.getElementById('tabScrollContainer').scrollBy({ left: amount, behavior: 'smooth' });
     }
 
-    function switchTab(name, element) {
+    // Maps a URL path segment to an internal tab id. Two friendly aliases
+    // (livechat -> chatlogs, moderation -> modcenter) since those internal
+    // ids aren't the nicest URLs; everything else just reuses the tab id.
+    const URL_TAB_MAP = {
+      '': 'dashboard', 'dashboard': 'dashboard',
+      'livechat': 'chatlogs', 'chatlogs': 'chatlogs',
+      'moderation': 'modcenter', 'modcenter': 'modcenter',
+      'automod': 'automod', 'remotemod': 'remotemod', 'gamemanager': 'gamemanager',
+      'bypasses': 'bypasses', 'analytics': 'analytics', 'audit': 'audit',
+      'commands': 'commands', 'announcer': 'announcer', 'economy': 'economy',
+      'tickets': 'tickets', 'database': 'database', 'webhooks': 'webhooks',
+      'developer': 'developer', 'landingpage': 'landingpage', 'joinroles': 'joinroles',
+      'applications': 'applications', 'appeals': 'appeals',
+      'staffmanagement': 'staffmanagement', 'bindings': 'bindings',
+      'groupmanager': 'groupmanager', 'loa': 'loa'
+    };
+    // Reverse of the above, for picking the nicest URL when switching tabs.
+    const TAB_URL_SLUG = { chatlogs: 'livechat', modcenter: 'moderation' };
+
+    function pathToTabId(pathname) {
+      const path = pathname.replace(/^\/|\/$/g, '');
+      return URL_TAB_MAP[path] || 'dashboard';
+    }
+
+    function activateTab(name) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-      
-      const targetBtn = element || event.target.closest('.tab-btn');
+
+      const targetBtn = document.querySelector(`[onclick*="switchTab('${name}'"]`);
       if (targetBtn) {
         targetBtn.classList.add('active');
-        targetBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        if (typeof targetBtn.scrollIntoView === 'function') {
+          try { targetBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); } catch (e) {}
+        }
       }
-      
-      document.getElementById(`tab-${name}`).classList.add('active');
+
+      const content = document.getElementById(`tab-${name}`);
+      if (content) content.classList.add('active');
 
       if (name === 'gamemanager') {
         loadRobloxChatlogs();
@@ -1204,6 +1231,21 @@
         loadLoaRequests();
       }
     }
+
+    function switchTab(name, element) {
+      activateTab(name);
+      const slug = TAB_URL_SLUG[name] || name;
+      const newPath = name === 'dashboard' ? '/' : `/${slug}`;
+      if (window.location.pathname !== newPath) {
+        history.pushState({ tab: name }, '', newPath);
+      }
+    }
+
+    // Back/forward browser buttons switch tabs too, instead of reloading.
+    window.addEventListener('popstate', (e) => {
+      const name = (e.state && e.state.tab) || pathToTabId(window.location.pathname);
+      activateTab(name);
+    });
 
     function toggleDropdown(id) { document.getElementById(id).classList.toggle('show'); }
 
@@ -2500,7 +2542,12 @@
     (async () => {
       try {
         await loadDashboard();
-        await loadDashboardHome();
+        const initialTab = pathToTabId(window.location.pathname);
+        if (initialTab === 'dashboard') {
+          await loadDashboardHome();
+        } else {
+          activateTab(initialTab); // handles its own data loading for non-dashboard tabs
+        }
       } catch (e) {
         console.error('[Apex] Dashboard failed to initialize:', e);
         showToast('Dashboard failed to load — check the browser console (F12) for details.', 'error');
