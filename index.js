@@ -928,7 +928,12 @@ async function handleTicketButton(interaction) {
   if (customId.startsWith('ticket_open_')) {
     const panelId = customId.slice('ticket_open_'.length);
     const panel = ticketPanels.find(p => p.id === panelId);
-    if (!panel) return interaction.reply({ content: '❌ This ticket panel no longer exists.', ephemeral: true });
+    if (!panel) {
+      return interaction.reply({
+        content: '❌ This ticket panel is no longer registered with the bot (its data was reset, most likely by a redeploy). Ask a staff member to re-send this panel from the dashboard.',
+        ephemeral: true
+      });
+    }
 
     const existing = tickets.find(t => t.panelId === panelId && t.userId === interaction.user.id && t.status === 'open');
     if (existing) {
@@ -943,15 +948,17 @@ async function handleTicketButton(interaction) {
       { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
       { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] }
     ];
-    if (panel.supportRoleId) {
-      overwrites.push({ id: panel.supportRoleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
-    }
+    const supportRoleIds = panel.supportRoleIds || (panel.supportRoleId ? [panel.supportRoleId] : []); // backward-compatible with older single-role panels
+    supportRoleIds.forEach(roleId => {
+      overwrites.push({ id: roleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
+    });
 
     let channel;
     try {
       channel = await guild.channels.create({
         name: `ticket-${interaction.user.username}`.slice(0, 90).toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         type: ChannelType.GuildText,
+        parent: panel.categoryId || undefined,
         permissionOverwrites: overwrites,
         topic: `Ticket for ${interaction.user.tag} — panel: ${panel.title}`
       });
@@ -967,7 +974,8 @@ async function handleTicketButton(interaction) {
     saveTickets();
     addAuditLog('TICKET_OPENED', `${interaction.user.tag} opened a ticket via panel "${panel.title}"`);
 
-    const closeRow = new ActionRowBuilder().addComponents(
+    const controlRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`ticket_claim_${ticketId}`).setLabel('Claim').setStyle(ButtonStyle.Primary).setEmoji('🙋'),
       new ButtonBuilder().setCustomId(`ticket_close_${ticketId}`).setLabel('Close Ticket').setStyle(ButtonStyle.Danger).setEmoji('🔒')
     );
     const welcomeEmbed = new EmbedBuilder()
@@ -975,16 +983,34 @@ async function handleTicketButton(interaction) {
       .setDescription(fillTicketPlaceholders(panel.welcomeMessage, interaction.user.id) || `Thanks for reaching out, <@${interaction.user.id}>! Staff will be with you shortly.`)
       .setColor('#3b82f6');
 
+    const pingText = supportRoleIds.map(id => `<@&${id}>`).join(' ');
     await channel.send({
-      content: panel.supportRoleId ? `<@&${panel.supportRoleId}>` : undefined,
+      content: pingText || undefined,
       embeds: [welcomeEmbed],
-      components: [closeRow]
+      components: [controlRow]
     });
     await interaction.editReply({ content: `✅ Ticket created: ${channel}` });
+  } else if (customId.startsWith('ticket_claim_')) {
+    const ticketId = customId.slice('ticket_claim_'.length);
+    const ticket = tickets.find(t => t.id === ticketId);
+    if (!ticket) return interaction.reply({ content: '❌ This ticket\'s tracking record was lost (likely a redeploy) — claiming isn\'t available, but Close still works.', ephemeral: true });
+    if (ticket.claimedBy) return interaction.reply({ content: `❌ Already claimed by **${ticket.claimedBy}**.`, ephemeral: true });
+
+    ticket.claimedBy = interaction.user.tag;
+    saveTickets();
+    addAuditLog('TICKET_CLAIMED', `${interaction.user.tag} claimed a ticket (opened by ${ticket.userTag})`);
+    await interaction.reply(`🙋 Claimed by **${interaction.user.tag}**.`);
   } else if (customId.startsWith('ticket_close_')) {
     const ticketId = customId.slice('ticket_close_'.length);
     const ticket = tickets.find(t => t.id === ticketId);
-    if (!ticket) return interaction.reply({ content: '❌ Ticket not found.', ephemeral: true });
+
+    if (!ticket) {
+      // Tracking record is gone (redeploy wiped it), but the channel itself
+      // is real — close it directly rather than hard-failing.
+      await interaction.reply('🔒 (No tracking record found for this ticket — closing the channel directly.) Deleting in 5 seconds...');
+      setTimeout(() => interaction.channel.delete().catch(() => {}), 5000);
+      return;
+    }
     if (ticket.status === 'closed') return interaction.reply({ content: '❌ This ticket is already closed.', ephemeral: true });
 
     ticket.status = 'closed';
@@ -1028,7 +1054,10 @@ client.on('interactionCreate', async (interaction) => {
   };
 
   try {
-    await command.execute(interaction, ctx);
+    await Promise.race([
+      command.execute(interaction, ctx),
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`Command took longer than 12 seconds to respond — it likely hung on something (an await that never resolved). Check Render logs for what it was doing.`)), 12000))
+    ]);
   } catch (err) {
     console.error(`[COMMAND ERROR] /${interaction.commandName}:`, err);
     const payload = { content: `❌ Something went wrong running that command: ${err.message}`, ephemeral: true };
@@ -2367,7 +2396,7 @@ app.get('/api/tickets/panels', (req, res) => {
 
 // CREATE PANEL (admin)
 app.post('/api/tickets/panels', (req, res) => {
-  const { title, description, buttonLabel, buttonEmoji, buttonStyle, channelId, supportRoleId, welcomeMessage } = req.body;
+  const { title, description, buttonLabel, buttonEmoji, buttonStyle, channelId, supportRoleIds, categoryId, welcomeMessage } = req.body;
   if (!title) return res.status(400).json({ success: false, error: 'A title is required.' });
 
   const panel = {
@@ -2378,7 +2407,8 @@ app.post('/api/tickets/panels', (req, res) => {
     buttonEmoji: buttonEmoji || '🎫',
     buttonStyle: ['Primary', 'Secondary', 'Success', 'Danger'].includes(buttonStyle) ? buttonStyle : 'Primary',
     channelId: channelId || null,
-    supportRoleId: supportRoleId || null,
+    categoryId: categoryId || null,
+    supportRoleIds: Array.isArray(supportRoleIds) ? supportRoleIds : [],
     welcomeMessage: welcomeMessage || '',
     sentMessageId: null,
     createdAt: Date.now()

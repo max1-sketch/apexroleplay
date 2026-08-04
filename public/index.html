@@ -380,8 +380,14 @@
     .cm-perms-panel { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--card-border); display: none; }
     .cm-perms-panel.expanded { display: block; }
     .cm-perm-role-row { display: grid; grid-template-columns: 110px repeat(6, 1fr); gap: 0.4rem; align-items: center; margin-bottom: 0.5rem; font-size: 0.76rem; }
-    .cm-perm-role-row select { background: var(--soft-surface); border: 1px solid var(--card-border); border-radius: 6px; padding: 0.3rem; color: var(--text); font-size: 0.72rem; }
     .cm-perm-header-row { display: grid; grid-template-columns: 110px repeat(6, 1fr); gap: 0.4rem; margin-bottom: 0.5rem; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.03em; }
+    .cm-perm-toggle-group { display: flex; border: 1px solid var(--card-border); border-radius: 6px; overflow: hidden; }
+    .cm-perm-toggle { flex: 1; background: var(--soft-surface); border: none; color: var(--text-muted); padding: 0.3rem 0; cursor: pointer; font-size: 0.72rem; transition: all 0.12s; border-right: 1px solid var(--card-border); }
+    .cm-perm-toggle:last-child { border-right: none; }
+    .cm-perm-toggle:hover { background: var(--card-border); }
+    .cm-perm-toggle.active-deny { background: var(--danger-soft); color: var(--danger); }
+    .cm-perm-toggle.active-neutral { background: var(--card-border-soft); color: var(--text); }
+    .cm-perm-toggle.active-allow { background: var(--success-soft); color: var(--success); }
   </style>
 </head>
 <body>
@@ -876,6 +882,27 @@
           <div class="input-group"><label>GIF URL</label><input type="text" id="gr_gifUrl" placeholder="https://tenor.com/view/... or a direct .gif link"></div>
           <button class="action-btn" onclick="saveGifResponder()">Save</button>
         </div>
+
+        <div class="card">
+          <h2>🚨 Anti-Ping Protection</h2>
+          <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+            Add a Discord user ID to protect them — anyone who @mentions that user gets publicly roasted, unless they're on the bypass list below.
+          </div>
+          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="ap_enabled" onchange="saveAntiPingEnabled()"><span class="slider"></span></label></div>
+          <div style="display:flex; gap:0.5rem; margin-bottom: 1rem;">
+            <input type="text" id="newAntiPingUserId" placeholder="Discord User ID to protect..." style="flex:1;">
+            <button class="action-btn" style="width:auto; background:var(--danger);" onclick="addAntiPingProtected()">Protect</button>
+          </div>
+          <div id="antiPingProtectedContainer" style="margin-bottom:1.1rem;"></div>
+
+          <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-bottom:0.6rem;">Bypass (never get roasted for pinging protected users)</div>
+          <div id="antiPingBypassRolesContainer" style="margin-bottom:0.8rem;"></div>
+          <div style="display:flex; gap:0.5rem; margin-bottom: 0.6rem;">
+            <input type="text" id="newAntiPingBypassUserId" placeholder="Discord User ID to bypass..." style="flex:1;">
+            <button class="revoke-btn" onclick="addAntiPingBypassUser()">Add</button>
+          </div>
+          <div id="antiPingBypassUsersContainer"></div>
+        </div>
       </div>
     </div>
 
@@ -1176,29 +1203,54 @@
 
     <!-- CREATE TICKET PANEL MODAL -->
     <div class="modal-overlay" id="createPanelModal">
-      <div class="modal" style="max-width:480px; max-height:85vh; overflow-y:auto;">
+      <div class="modal" style="max-width:520px; max-height:88vh; overflow-y:auto;">
         <div class="modal-header">
-          <div><h3 style="font-size:1.1rem; color:var(--text);">Create Ticket Panel</h3></div>
+          <div>
+            <h3 style="font-size:1.1rem; color:var(--text);">Create Ticket Panel</h3>
+            <div style="font-size:0.75rem; color:var(--text-muted)">This is what gets posted to Discord with a button members click</div>
+          </div>
           <button onclick="closeCreatePanelModal()" style="background:transparent; border:none; color:var(--text); font-size:1.2rem; cursor:pointer;">&times;</button>
         </div>
-        <div class="input-group"><label>Title</label><input type="text" id="tp_title" placeholder="e.g. Support Tickets"></div>
-        <div class="input-group"><label>Description</label><textarea id="tp_description" rows="2" placeholder="Click below to open a ticket with staff."></textarea></div>
-        <div class="input-group"><label>Channel to Post In</label><select id="tp_channelSelect"></select></div>
-        <div class="input-group"><label>Support Role (can see tickets)</label><select id="tp_supportRoleSelect"><option value="">-- None --</option></select></div>
+
+        <div class="section-label">Panel Message</div>
+        <div class="input-group"><label>Title</label><input type="text" id="tp_title" placeholder="e.g. Support Tickets" oninput="updateTicketPanelPreview()"></div>
+        <div class="input-group"><label>Description</label><textarea id="tp_description" rows="2" placeholder="Click below to open a ticket with staff." oninput="updateTicketPanelPreview()"></textarea></div>
+
         <div class="modal-grid">
-          <div class="input-group" style="margin-bottom:0;"><label>Button Label</label><input type="text" id="tp_buttonLabel" placeholder="Open Ticket"></div>
-          <div class="input-group" style="margin-bottom:0;"><label>Button Emoji</label><input type="text" id="tp_buttonEmoji" placeholder="🎫"></div>
+          <div class="input-group" style="margin-bottom:0;"><label>Button Label</label><input type="text" id="tp_buttonLabel" placeholder="Open Ticket" oninput="updateTicketPanelPreview()"></div>
+          <div class="input-group" style="margin-bottom:0;"><label>Button Emoji</label><input type="text" id="tp_buttonEmoji" placeholder="🎫" oninput="updateTicketPanelPreview()"></div>
         </div>
         <div class="input-group" style="margin-top:0.9rem;">
-          <label>Button Style</label>
-          <select id="tp_buttonStyle">
-            <option value="Primary">Blue (Primary)</option>
-            <option value="Secondary">Gray (Secondary)</option>
-            <option value="Success">Green (Success)</option>
-            <option value="Danger">Red (Danger)</option>
-          </select>
+          <label>Button Color</label>
+          <div class="action-type-tabs" id="tp_buttonStyleTabs">
+            <div class="action-type-btn selected" data-style="Primary" onclick="selectTicketButtonStyle('Primary', this)">Blue</div>
+            <div class="action-type-btn" data-style="Secondary" onclick="selectTicketButtonStyle('Secondary', this)">Gray</div>
+            <div class="action-type-btn" data-style="Success" onclick="selectTicketButtonStyle('Success', this)">Green</div>
+            <div class="action-type-btn" data-style="Danger" onclick="selectTicketButtonStyle('Danger', this)">Red</div>
+          </div>
         </div>
-        <div class="input-group"><label>Welcome Message (in the ticket channel)</label><textarea id="tp_welcomeMessage" rows="2" placeholder="Thanks for reaching out, {user}! Staff will be with you shortly."></textarea></div>
+
+        <div style="background:var(--soft-surface); border:1px solid var(--card-border); border-radius:10px; padding:1rem; margin:1rem 0;">
+          <div style="font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-bottom:0.6rem;">Preview</div>
+          <div style="font-weight:700; margin-bottom:0.3rem;" id="tp_previewTitle">Support Tickets</div>
+          <div style="font-size:0.85rem; color:var(--text-muted); margin-bottom:0.8rem;" id="tp_previewDesc">Click below to open a ticket with staff.</div>
+          <button class="revoke-btn" id="tp_previewButton" style="width:auto; pointer-events:none;" disabled>🎫 Open Ticket</button>
+        </div>
+
+        <div class="section-label">Where It Posts &amp; Where Tickets Go</div>
+        <div class="modal-grid">
+          <div class="input-group" style="margin-bottom:0;"><label>Post Panel In</label><select id="tp_channelSelect"></select></div>
+          <div class="input-group" style="margin-bottom:0;"><label>Ticket Channel Category</label><select id="tp_categorySelect"><option value="">-- No Category --</option></select></div>
+        </div>
+
+        <div class="section-label" style="margin-top:1.1rem;">Staff Access</div>
+        <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.6rem;">Every role checked here can see and reply to tickets opened from this panel, and gets pinged when one opens.</div>
+        <div id="tp_supportRolesContainer" style="max-height:160px; overflow-y:auto; margin-bottom:1.1rem;"></div>
+
+        <div class="section-label">Welcome Message</div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.6rem;">Placeholder: <code>{user}</code></div>
+        <div class="input-group"><textarea id="tp_welcomeMessage" rows="2" placeholder="Thanks for reaching out, {user}! Staff will be with you shortly."></textarea></div>
+
         <button class="action-btn" onclick="createTicketPanel()">Create Panel</button>
       </div>
     </div>
@@ -1566,6 +1618,40 @@
           document.getElementById('gr_gifUrl').value = gr.gifUrl;
         }
       } catch (e) { console.error('[Apex] GIF Responder render failed:', e); }
+
+      try {
+        const ap = data.botState.autoMod.antiPing;
+        if (ap) {
+          document.getElementById('ap_enabled').checked = ap.enabled;
+
+          const protectedContainer = document.getElementById('antiPingProtectedContainer');
+          protectedContainer.innerHTML = '';
+          if (ap.protectedUserIds.length === 0) {
+            protectedContainer.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">No protected users set.</div>';
+          } else {
+            ap.protectedUserIds.forEach(id => {
+              protectedContainer.innerHTML += `<div class="tag" style="background:var(--danger-soft); color:var(--danger); border-color:rgba(248,113,113,0.3);">${id} <span onclick="removeAntiPingProtected('${id}')">&times;</span></div>`;
+            });
+          }
+
+          const bypassRolesContainer = document.getElementById('antiPingBypassRolesContainer');
+          bypassRolesContainer.innerHTML = '';
+          (data.rolesList || []).forEach(r => {
+            const checked = ap.bypassRoleIds.includes(r.id) ? 'checked' : '';
+            bypassRolesContainer.innerHTML += `<div class="toggle-row" style="margin-bottom:0.4rem;"><span style="font-size:0.85rem;">${r.name}</span><label class="switch"><input type="checkbox" class="antiping-bypass-role-cb" value="${r.id}" ${checked} onchange="saveAntiPingBypass()"><span class="slider"></span></label></div>`;
+          });
+
+          const bypassUsersContainer = document.getElementById('antiPingBypassUsersContainer');
+          bypassUsersContainer.innerHTML = '';
+          if (ap.bypassUserIds.length === 0) {
+            bypassUsersContainer.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">No bypassed users.</div>';
+          } else {
+            ap.bypassUserIds.forEach(id => {
+              bypassUsersContainer.innerHTML += `<div class="tag">${id} <span onclick="removeAntiPingBypassUser('${id}')">&times;</span></div>`;
+            });
+          }
+        }
+      } catch (e) { console.error('[Apex] Anti-Ping render failed:', e); }
 
       try {
         const log = data.botState.logging;
@@ -2139,24 +2225,70 @@
       list.appendChild(card);
     }
 
-    function openCreatePanelModal() {
+    let tpSelectedStyle = 'Primary';
+
+    async function openCreatePanelModal() {
       const channelSelect = document.getElementById('tp_channelSelect');
       channelSelect.innerHTML = '';
       (globalData.channelsList || []).forEach(c => {
         channelSelect.innerHTML += `<option value="${c.id}">#${c.name}</option>`;
       });
-      const roleSelect = document.getElementById('tp_supportRoleSelect');
-      roleSelect.innerHTML = '<option value="">-- None --</option>';
+
+      const rolesContainer = document.getElementById('tp_supportRolesContainer');
+      rolesContainer.innerHTML = '';
       (globalData.rolesList || []).forEach(r => {
-        roleSelect.innerHTML += `<option value="${r.id}">${r.name}</option>`;
+        rolesContainer.innerHTML += `<div class="toggle-row" style="margin-bottom:0.4rem;"><span style="font-size:0.85rem;">${r.name}</span><label class="switch"><input type="checkbox" class="tp-support-role-cb" value="${r.id}"><span class="slider"></span></label></div>`;
       });
+
+      // Categories aren't in the main dashboard payload, pull them from
+      // the Channel Manager endpoint which already exposes them.
+      const categorySelect = document.getElementById('tp_categorySelect');
+      categorySelect.innerHTML = '<option value="">-- No Category --</option>';
+      try {
+        const res = await fetch('/api/channels/manage');
+        const data = await res.json();
+        if (data.success) {
+          (data.categories || []).forEach(cat => {
+            categorySelect.innerHTML += `<option value="${cat.id}">${cat.name}</option>`;
+          });
+        }
+      } catch (e) { /* category list is a nice-to-have, non-fatal if it fails */ }
+
+      tpSelectedStyle = 'Primary';
+      document.querySelectorAll('#tp_buttonStyleTabs .action-type-btn').forEach(b => b.classList.remove('selected'));
+      document.querySelector('#tp_buttonStyleTabs .action-type-btn[data-style="Primary"]').classList.add('selected');
+      updateTicketPanelPreview();
+
       document.getElementById('createPanelModal').classList.add('show');
     }
     function closeCreatePanelModal() { document.getElementById('createPanelModal').classList.remove('show'); }
 
+    function selectTicketButtonStyle(style, el) {
+      tpSelectedStyle = style;
+      document.querySelectorAll('#tp_buttonStyleTabs .action-type-btn').forEach(b => b.classList.remove('selected'));
+      el.classList.add('selected');
+      updateTicketPanelPreview();
+    }
+
+    function updateTicketPanelPreview() {
+      const title = document.getElementById('tp_title').value || 'Support Tickets';
+      const desc = document.getElementById('tp_description').value || 'Click below to open a ticket with staff.';
+      const label = document.getElementById('tp_buttonLabel').value || 'Open Ticket';
+      const emoji = document.getElementById('tp_buttonEmoji').value || '🎫';
+      document.getElementById('tp_previewTitle').innerText = title;
+      document.getElementById('tp_previewDesc').innerText = desc;
+      const btn = document.getElementById('tp_previewButton');
+      btn.innerText = `${emoji} ${label}`;
+      const styleColors = { Primary: 'var(--accent)', Secondary: 'var(--text-muted)', Success: 'var(--success)', Danger: 'var(--danger)' };
+      btn.style.borderColor = styleColors[tpSelectedStyle];
+      btn.style.color = styleColors[tpSelectedStyle];
+    }
+
     async function createTicketPanel() {
       const title = document.getElementById('tp_title').value.trim();
       if (!title) return showToast('Please enter a title!', 'error');
+
+      const supportRoleIds = Array.from(document.querySelectorAll('.tp-support-role-cb:checked')).map(cb => cb.value);
 
       const res = await fetch('/api/tickets/panels', {
         method: 'POST',
@@ -2165,10 +2297,11 @@
           title,
           description: document.getElementById('tp_description').value,
           channelId: document.getElementById('tp_channelSelect').value,
-          supportRoleId: document.getElementById('tp_supportRoleSelect').value,
+          categoryId: document.getElementById('tp_categorySelect').value,
+          supportRoleIds,
           buttonLabel: document.getElementById('tp_buttonLabel').value,
           buttonEmoji: document.getElementById('tp_buttonEmoji').value,
-          buttonStyle: document.getElementById('tp_buttonStyle').value,
+          buttonStyle: tpSelectedStyle,
           welcomeMessage: document.getElementById('tp_welcomeMessage').value
         })
       });
@@ -2230,6 +2363,7 @@
 
     let cmChannels = [];
     let cmRoles = [];
+    let cmCategories = [];
     let cmManagedPerms = [];
     let cmPendingRenames = {};      // channelId -> newName
     let cmPendingDeletions = new Set(); // channelId
@@ -2250,6 +2384,7 @@
         if (!data.success) return showToast(data.error, 'error');
         cmChannels = data.channels;
         cmRoles = data.roles;
+        cmCategories = data.categories || [];
         cmManagedPerms = data.managedPermissions;
         renderChannelManager();
       } catch (e) {
@@ -2264,50 +2399,66 @@
         return;
       }
 
+      // Group channels by category, preserving category order; anything
+      // with no parent goes in an "Uncategorized" bucket at the end.
+      const groups = cmCategories.map(cat => ({ id: cat.id, name: cat.name, channels: cmChannels.filter(c => c.parentId === cat.id) }));
+      const uncategorized = cmChannels.filter(c => !c.parentId);
+      if (uncategorized.length > 0) groups.push({ id: null, name: 'Uncategorized', channels: uncategorized });
+
       list.innerHTML = '';
-      cmChannels.forEach(c => {
-        const row = document.createElement('div');
-        row.className = 'cm-channel-row';
-        row.id = `cm_row_${c.id}`;
-
-        const permHeaderCells = cmManagedPerms.map(p => `<span>${CM_PERM_SHORT[p] || p}</span>`).join('');
-        const permRoleRows = c.overwrites.map(ow => renderCmPermRow(c.id, ow.roleId, ow.roleName, ow.perms)).join('');
-        const roleOptions = cmRoles
-          .filter(r => !c.overwrites.some(ow => ow.roleId === r.id))
-          .map(r => `<option value="${r.id}">${r.name}</option>`).join('');
-
-        row.innerHTML = `
-          <div class="cm-channel-head">
-            <span class="cm-channel-type">${CM_TYPE_ICONS[c.type] || '#️⃣'}</span>
-            <input type="text" class="cm-channel-name-input" id="cm_name_${c.id}" value="${c.name}" oninput="cmMarkRename('${c.id}', this)">
-            <span class="cm-channel-category">${c.parentName ? c.parentName : 'No Category'}</span>
-            <button class="revoke-btn" onclick="cmTogglePerms('${c.id}')">Permissions</button>
-            <button class="icon-btn" title="Mark for deletion" onclick="cmToggleDeletion('${c.id}', this)">🗑️</button>
-          </div>
-          <div class="cm-perms-panel" id="cm_perms_${c.id}">
-            <div class="cm-perm-header-row"><span>Role</span>${permHeaderCells}</div>
-            <div id="cm_perm_rows_${c.id}">${permRoleRows}</div>
-            ${roleOptions ? `
-              <div style="display:flex; gap:0.5rem; margin-top:0.6rem;">
-                <select id="cm_addrole_${c.id}" style="flex:1;">${roleOptions}</select>
-                <button class="revoke-btn" onclick="cmAddRoleOverride('${c.id}')">+ Add Override</button>
-              </div>
-            ` : ''}
-          </div>
-        `;
-        list.appendChild(row);
+      groups.forEach(group => {
+        if (group.channels.length === 0) return;
+        const section = document.createElement('div');
+        section.style.marginBottom = '1.5rem';
+        section.innerHTML = `<div class="section-label">${group.name}</div>`;
+        const inner = document.createElement('div');
+        group.channels.forEach(c => inner.appendChild(renderCmChannelRow(c)));
+        section.appendChild(inner);
+        list.appendChild(section);
       });
+    }
+
+    function renderCmChannelRow(c) {
+      const row = document.createElement('div');
+      row.className = 'cm-channel-row';
+      row.id = `cm_row_${c.id}`;
+
+      const permHeaderCells = cmManagedPerms.map(p => `<span>${CM_PERM_SHORT[p] || p}</span>`).join('');
+      const permRoleRows = c.overwrites.map(ow => renderCmPermRow(c.id, ow.roleId, ow.roleName, ow.perms)).join('');
+      const roleOptions = cmRoles
+        .filter(r => !c.overwrites.some(ow => ow.roleId === r.id))
+        .map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+
+      row.innerHTML = `
+        <div class="cm-channel-head">
+          <span class="cm-channel-type">${CM_TYPE_ICONS[c.type] || '#️⃣'}</span>
+          <input type="text" class="cm-channel-name-input" id="cm_name_${c.id}" value="${c.name}" oninput="cmMarkRename('${c.id}', this)">
+          <button class="revoke-btn" onclick="cmTogglePerms('${c.id}')">Permissions${c.overwrites.length ? ` (${c.overwrites.length})` : ''}</button>
+          <button class="icon-btn" title="Mark for deletion" onclick="cmToggleDeletion('${c.id}', this)">🗑️</button>
+        </div>
+        <div class="cm-perms-panel" id="cm_perms_${c.id}">
+          <div class="cm-perm-header-row"><span>Role</span>${permHeaderCells}</div>
+          <div id="cm_perm_rows_${c.id}">${permRoleRows}</div>
+          ${roleOptions ? `
+            <div style="display:flex; gap:0.5rem; margin-top:0.6rem;">
+              <select id="cm_addrole_${c.id}" style="flex:1;">${roleOptions}</select>
+              <button class="revoke-btn" onclick="cmAddRoleOverride('${c.id}')">+ Add Override</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+      return row;
     }
 
     function renderCmPermRow(channelId, roleId, roleName, perms) {
       const cells = cmManagedPerms.map(perm => {
         const current = (cmPendingPerms[channelId] && cmPendingPerms[channelId][roleId] && cmPendingPerms[channelId][roleId][perm]) || perms[perm] || 'neutral';
         return `
-          <select onchange="cmSetPerm('${channelId}', '${roleId}', '${perm}', this.value)">
-            <option value="neutral" ${current === 'neutral' ? 'selected' : ''}>–</option>
-            <option value="allow" ${current === 'allow' ? 'selected' : ''}>✅</option>
-            <option value="deny" ${current === 'deny' ? 'selected' : ''}>❌</option>
-          </select>
+          <div class="cm-perm-toggle-group" data-channel="${channelId}" data-role="${roleId}" data-perm="${perm}">
+            <button class="cm-perm-toggle ${current === 'deny' ? 'active-deny' : ''}" onclick="cmSetPerm('${channelId}', '${roleId}', '${perm}', 'deny', this)" title="Deny">❌</button>
+            <button class="cm-perm-toggle ${current === 'neutral' ? 'active-neutral' : ''}" onclick="cmSetPerm('${channelId}', '${roleId}', '${perm}', 'neutral', this)" title="Neutral">–</button>
+            <button class="cm-perm-toggle ${current === 'allow' ? 'active-allow' : ''}" onclick="cmSetPerm('${channelId}', '${roleId}', '${perm}', 'allow', this)" title="Allow">✅</button>
+          </div>
         `;
       }).join('');
       return `<div class="cm-perm-role-row" id="cm_permrow_${channelId}_${roleId}"><span>${roleName}</span>${cells}</div>`;
@@ -2341,11 +2492,16 @@
       updateCmPendingCount();
     }
 
-    function cmSetPerm(channelId, roleId, perm, value) {
+    function cmSetPerm(channelId, roleId, perm, value, btn) {
       if (!cmPendingPerms[channelId]) cmPendingPerms[channelId] = {};
       if (!cmPendingPerms[channelId][roleId]) cmPendingPerms[channelId][roleId] = {};
       cmPendingPerms[channelId][roleId][perm] = value;
       updateCmPendingCount();
+
+      // Update the 3-button group's visual state without a full re-render.
+      const group = btn.closest('.cm-perm-toggle-group');
+      group.querySelectorAll('.cm-perm-toggle').forEach(b => b.classList.remove('active-deny', 'active-neutral', 'active-allow'));
+      btn.classList.add(`active-${value}`);
     }
 
     function cmAddRoleOverride(channelId) {
@@ -2561,6 +2717,86 @@
       } else {
         showToast(data.error, 'error');
       }
+    }
+
+    async function saveAntiPingEnabled() {
+      const res = await fetch('/api/automod/antiping/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: document.getElementById('ap_enabled').checked })
+      });
+      const data = await res.json();
+      if (data.success) { renderDashboard(data.payload); showToast(data.message, 'success'); }
+      else showToast(data.error, 'error');
+    }
+
+    async function addAntiPingProtected() {
+      const input = document.getElementById('newAntiPingUserId');
+      if (!input.value.trim()) return showToast('Please enter a Discord user ID!', 'error');
+      const res = await fetch('/api/automod/antiping/protected/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: input.value.trim() })
+      });
+      const data = await res.json();
+      input.value = '';
+      if (data.success) { renderDashboard(data.payload); showToast(data.message, 'success'); }
+      else showToast(data.error, 'error');
+    }
+
+    async function removeAntiPingProtected(userId) {
+      const res = await fetch('/api/automod/antiping/protected/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId })
+      });
+      const data = await res.json();
+      if (data.success) { renderDashboard(data.payload); showToast(data.message, 'success'); }
+      else showToast(data.error, 'error');
+    }
+
+    async function saveAntiPingBypass() {
+      const roleIds = Array.from(document.querySelectorAll('.antiping-bypass-role-cb:checked')).map(cb => cb.value);
+      const currentUserIds = (globalData.botState && globalData.botState.autoMod.antiPing.bypassUserIds) || [];
+      const res = await fetch('/api/automod/antiping/bypass/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roleIds, userIds: currentUserIds })
+      });
+      const data = await res.json();
+      if (data.success) { renderDashboard(data.payload); showToast(data.message, 'success'); }
+      else showToast(data.error, 'error');
+    }
+
+    async function addAntiPingBypassUser() {
+      const input = document.getElementById('newAntiPingBypassUserId');
+      if (!input.value.trim()) return showToast('Please enter a Discord user ID!', 'error');
+      const roleIds = (globalData.botState && globalData.botState.autoMod.antiPing.bypassRoleIds) || [];
+      const currentUserIds = (globalData.botState && globalData.botState.autoMod.antiPing.bypassUserIds) || [];
+      const userIds = [...new Set([...currentUserIds, input.value.trim()])];
+      const res = await fetch('/api/automod/antiping/bypass/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roleIds, userIds })
+      });
+      const data = await res.json();
+      input.value = '';
+      if (data.success) { renderDashboard(data.payload); showToast(data.message, 'success'); }
+      else showToast(data.error, 'error');
+    }
+
+    async function removeAntiPingBypassUser(userId) {
+      const roleIds = (globalData.botState && globalData.botState.autoMod.antiPing.bypassRoleIds) || [];
+      const currentUserIds = (globalData.botState && globalData.botState.autoMod.antiPing.bypassUserIds) || [];
+      const userIds = currentUserIds.filter(id => id !== userId);
+      const res = await fetch('/api/automod/antiping/bypass/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roleIds, userIds })
+      });
+      const data = await res.json();
+      if (data.success) { renderDashboard(data.payload); showToast(data.message, 'success'); }
+      else showToast(data.error, 'error');
     }
 
     async function saveLoggingSettings() {
