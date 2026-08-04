@@ -369,6 +369,19 @@
     .activity-icon-circle { width: 34px; height: 34px; border-radius: 50%; background: var(--soft-surface); display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
     .icon-btn { background: transparent; border: 1px solid var(--card-border); color: var(--text-muted); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; flex-shrink: 0; transition: all 0.15s; }
     .icon-btn:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+
+    .cm-channel-row { border: 1px solid var(--card-border); border-radius: 12px; padding: 1rem 1.1rem; margin-bottom: 0.75rem; background: var(--card-bg); transition: opacity 0.15s; }
+    .cm-channel-row.marked-for-deletion { opacity: 0.45; border-color: var(--danger); }
+    .cm-channel-head { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+    .cm-channel-type { font-size: 0.9rem; flex-shrink: 0; }
+    .cm-channel-name-input { flex: 1; min-width: 160px; background: var(--soft-surface); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.7rem; color: var(--text); font-size: 0.87rem; }
+    .cm-channel-name-input.dirty { border-color: var(--accent); }
+    .cm-channel-category { font-size: 0.72rem; color: var(--text-muted); flex-shrink: 0; }
+    .cm-perms-panel { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--card-border); display: none; }
+    .cm-perms-panel.expanded { display: block; }
+    .cm-perm-role-row { display: grid; grid-template-columns: 110px repeat(6, 1fr); gap: 0.4rem; align-items: center; margin-bottom: 0.5rem; font-size: 0.76rem; }
+    .cm-perm-role-row select { background: var(--soft-surface); border: 1px solid var(--card-border); border-radius: 6px; padding: 0.3rem; color: var(--text); font-size: 0.72rem; }
+    .cm-perm-header-row { display: grid; grid-template-columns: 110px repeat(6, 1fr); gap: 0.4rem; margin-bottom: 0.5rem; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.03em; }
   </style>
 </head>
 <body>
@@ -439,6 +452,7 @@
         <button class="tab-btn" onclick="switchTab('joinroles', this)">🎓 Join Roles</button>
         <button class="tab-btn" onclick="switchTab('commands', this)">🛡️ Commands</button>
         <button class="tab-btn" onclick="switchTab('developer', this)">🔑 API Keys</button>
+        <button class="tab-btn" onclick="switchTab('channelmanager', this)">📺 Channel Manager</button>
 
         <div class="sidebar-group-label">Management</div>
         <button class="tab-btn" onclick="switchTab('applications', this)">📋 Applications</button>
@@ -449,6 +463,7 @@
         <button class="tab-btn" onclick="switchTab('announcer', this)">✉️ Messages</button>
         <button class="tab-btn" onclick="switchTab('audit', this)">📜 Audit Logs</button>
         <button class="tab-btn" onclick="switchTab('logging', this)">📝 Logging</button>
+        <button class="tab-btn" onclick="switchTab('welcome', this)">👋 Welcome</button>
 
         <div class="sidebar-group-label">Roblox</div>
         <button class="tab-btn" onclick="switchTab('bindings', this)">🔗 Bindings</button>
@@ -1075,6 +1090,24 @@
       </div>
     </div>
 
+    <div id="tab-welcome" class="tab-content">
+      <div class="grid">
+        <div class="card">
+          <h2>👋 Welcome / Goodbye</h2>
+          <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+            Placeholders: <code>{user}</code> (mention), <code>{username}</code>, <code>{server}</code>, <code>{membercount}</code>
+          </div>
+          <div class="toggle-row"><span>Enable Welcome/Goodbye</span><label class="switch"><input type="checkbox" id="wc_enabled"><span class="slider"></span></label></div>
+          <div class="input-group"><label>Channel</label><select id="wc_channelSelect"></select></div>
+          <div class="input-group"><label>Autorole (given to new members)</label><select id="wc_autoRoleSelect"><option value="">-- None --</option></select></div>
+          <div class="input-group"><label>Join Message</label><textarea id="wc_joinMessage" rows="2" placeholder="Welcome {user} to {server}!"></textarea></div>
+          <div class="toggle-row"><span>Send Goodbye Message</span><label class="switch"><input type="checkbox" id="wc_leaveEnabled"><span class="slider"></span></label></div>
+          <div class="input-group"><label>Leave Message</label><textarea id="wc_leaveMessage" rows="2" placeholder="{username} has left {server}."></textarea></div>
+          <button class="action-btn" onclick="saveWelcomeSettings()">Save</button>
+        </div>
+      </div>
+    </div>
+
     <!-- TAB 8: COMMAND MANAGER -->
     <div id="tab-commands" class="tab-content">
       <div class="card">
@@ -1122,14 +1155,51 @@
 
     <!-- TAB 11: TICKETS -->
     <div id="tab-tickets" class="tab-content">
-      <div class="card">
-        <h2>🎟️ Support Ticket Queue</h2>
-        <table>
-          <thead><tr><th>Ticket ID</th><th>User</th><th>Subject</th><th>Status</th></tr></thead>
-          <tbody id="ticketsBody">
-            <tr><td colspan="4" class="empty-state">No active support tickets found.</td></tr>
-          </tbody>
-        </table>
+      <div class="modcenter-header">
+        <div>
+          <h1>Tickets</h1>
+          <p>Build panels with buttons that let members open private support tickets</p>
+        </div>
+        <button class="action-btn" style="width:auto;" onclick="openCreatePanelModal()">＋ Create Panel</button>
+      </div>
+
+      <div class="section-label">Panels</div>
+      <div id="ticketPanelsList" style="margin-bottom:1.75rem;">
+        <div class="card"><div class="empty-state">Loading panels...</div></div>
+      </div>
+
+      <div class="section-label">Active Tickets</div>
+      <div id="activeTicketsList">
+        <div class="card"><div class="empty-state">Loading tickets...</div></div>
+      </div>
+    </div>
+
+    <!-- CREATE TICKET PANEL MODAL -->
+    <div class="modal-overlay" id="createPanelModal">
+      <div class="modal" style="max-width:480px; max-height:85vh; overflow-y:auto;">
+        <div class="modal-header">
+          <div><h3 style="font-size:1.1rem; color:var(--text);">Create Ticket Panel</h3></div>
+          <button onclick="closeCreatePanelModal()" style="background:transparent; border:none; color:var(--text); font-size:1.2rem; cursor:pointer;">&times;</button>
+        </div>
+        <div class="input-group"><label>Title</label><input type="text" id="tp_title" placeholder="e.g. Support Tickets"></div>
+        <div class="input-group"><label>Description</label><textarea id="tp_description" rows="2" placeholder="Click below to open a ticket with staff."></textarea></div>
+        <div class="input-group"><label>Channel to Post In</label><select id="tp_channelSelect"></select></div>
+        <div class="input-group"><label>Support Role (can see tickets)</label><select id="tp_supportRoleSelect"><option value="">-- None --</option></select></div>
+        <div class="modal-grid">
+          <div class="input-group" style="margin-bottom:0;"><label>Button Label</label><input type="text" id="tp_buttonLabel" placeholder="Open Ticket"></div>
+          <div class="input-group" style="margin-bottom:0;"><label>Button Emoji</label><input type="text" id="tp_buttonEmoji" placeholder="🎫"></div>
+        </div>
+        <div class="input-group" style="margin-top:0.9rem;">
+          <label>Button Style</label>
+          <select id="tp_buttonStyle">
+            <option value="Primary">Blue (Primary)</option>
+            <option value="Secondary">Gray (Secondary)</option>
+            <option value="Success">Green (Success)</option>
+            <option value="Danger">Red (Danger)</option>
+          </select>
+        </div>
+        <div class="input-group"><label>Welcome Message (in the ticket channel)</label><textarea id="tp_welcomeMessage" rows="2" placeholder="Thanks for reaching out, {user}! Staff will be with you shortly."></textarea></div>
+        <button class="action-btn" onclick="createTicketPanel()">Create Panel</button>
       </div>
     </div>
 
@@ -1154,6 +1224,22 @@
       <div class="card">
         <h2>🔑 API Keys & Integration Tokens</h2>
         <div id="apiKeysList" class="empty-state">No REST API keys created.</div>
+      </div>
+    </div>
+
+    <div id="tab-channelmanager" class="tab-content">
+      <div class="modcenter-header">
+        <div>
+          <h1>Channel Manager</h1>
+          <p>Mass edit channel names and role permissions — nothing applies until you save</p>
+        </div>
+        <div style="display:flex; gap:0.6rem;">
+          <button class="revoke-btn" onclick="loadChannelManager()">🔄 Sync Channels</button>
+          <button class="action-btn" style="width:auto; background:var(--success);" id="cm_saveBtn" onclick="saveChannelManagerChanges()">Save All Changes <span id="cm_pendingCount"></span></button>
+        </div>
+      </div>
+      <div id="channelManagerList">
+        <div class="card"><div class="empty-state">Loading channels...</div></div>
       </div>
     </div>
 
@@ -1212,10 +1298,10 @@
       'livechat': 'chatlogs', 'chatlogs': 'chatlogs',
       'moderation': 'modcenter', 'modcenter': 'modcenter',
       'automod': 'automod', 'remotemod': 'remotemod', 'gamemanager': 'gamemanager',
-      'bypasses': 'bypasses', 'analytics': 'analytics', 'audit': 'audit', 'logging': 'logging',
+      'bypasses': 'bypasses', 'analytics': 'analytics', 'audit': 'audit', 'logging': 'logging', 'welcome': 'welcome',
       'commands': 'commands', 'announcer': 'announcer', 'economy': 'economy',
       'tickets': 'tickets', 'database': 'database', 'webhooks': 'webhooks',
-      'developer': 'developer', 'landingpage': 'landingpage', 'joinroles': 'joinroles',
+      'developer': 'developer', 'channelmanager': 'channelmanager', 'landingpage': 'landingpage', 'joinroles': 'joinroles',
       'applications': 'applications', 'appeals': 'appeals',
       'staffmanagement': 'staffmanagement', 'bindings': 'bindings',
       'groupmanager': 'groupmanager', 'loa': 'loa'
@@ -1258,6 +1344,12 @@
       }
       if (name === 'loa') {
         loadLoaRequests();
+      }
+      if (name === 'tickets') {
+        loadTickets();
+      }
+      if (name === 'channelmanager') {
+        loadChannelManager();
       }
     }
 
@@ -1487,6 +1579,30 @@
       } catch (e) { console.error('[Apex] Logging render failed:', e); }
 
       try {
+        const wc = data.botState.welcome;
+        if (wc) {
+          document.getElementById('wc_enabled').checked = wc.enabled;
+          document.getElementById('wc_leaveEnabled').checked = wc.leaveEnabled;
+          document.getElementById('wc_joinMessage').value = wc.joinMessage;
+          document.getElementById('wc_leaveMessage').value = wc.leaveMessage;
+
+          const wcChannelSelect = document.getElementById('wc_channelSelect');
+          wcChannelSelect.innerHTML = '<option value="">-- Select a channel --</option>';
+          (data.channelsList || []).forEach(c => {
+            wcChannelSelect.innerHTML += `<option value="${c.id}">#${c.name}</option>`;
+          });
+          if (wc.channelId) wcChannelSelect.value = wc.channelId;
+
+          const wcRoleSelect = document.getElementById('wc_autoRoleSelect');
+          wcRoleSelect.innerHTML = '<option value="">-- None --</option>';
+          (data.rolesList || []).forEach(r => {
+            wcRoleSelect.innerHTML += `<option value="${r.id}">${r.name}</option>`;
+          });
+          if (wc.autoRoleId) wcRoleSelect.value = wc.autoRoleId;
+        }
+      } catch (e) { console.error('[Apex] Welcome render failed:', e); }
+
+      try {
         if (data.auditLogs && data.auditLogs.length > 0) {
           const auditBody = document.getElementById('auditTableBody');
           auditBody.innerHTML = '';
@@ -1705,32 +1821,38 @@
         list.innerHTML = '<div class="card"><div class="empty-state">No appeal forms yet — create one to get started.</div></div>';
         return;
       }
+      const banFormId = (globalData.botState && globalData.botState.appeals) ? globalData.botState.appeals.banAppealFormId : null;
       list.innerHTML = '';
       forms.forEach(f => {
         const url = `${window.location.origin}/appeal/${f.slug}`;
+        const isBanForm = f.id === banFormId;
         const card = document.createElement('div');
         card.className = 'card';
         card.style.marginBottom = '1rem';
         card.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
             <div>
-              <div style="display:flex; align-items:center; gap:0.6rem;">
+              <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
                 <span style="font-weight:700; font-size:1rem;">${f.title}</span>
                 <span class="status-pill ${f.status === 'draft' ? 'revoked' : ''}">${f.status}</span>
+                ${isBanForm ? '<span class="status-pill" style="background:var(--accent-soft); color:var(--accent);">⭐ Ban Appeal Form</span>' : ''}
               </div>
               <div style="font-size:0.83rem; color:var(--text-muted); margin-top:0.3rem;">${f.description || ''}</div>
             </div>
-            <div style="display:flex; gap:0.5rem; flex-shrink:0;">
+            <div style="display:flex; gap:0.5rem; flex-shrink:0; flex-wrap:wrap;">
               <button class="revoke-btn" onclick="openAppealResponsesModal('${f.id}')">Responses (${f.responseCount})</button>
               <button class="revoke-btn" onclick="openEditAppealFormModal('${f.id}')">Edit</button>
               <button class="revoke-btn" style="color:var(--danger); border-color:rgba(248,113,113,0.3);" onclick="deleteAppealForm('${f.id}', '${f.title.replace(/'/g, "\\'")}')">Delete</button>
             </div>
           </div>
           ${f.status === 'published' ? `
-            <div style="display:flex; align-items:center; gap:0.5rem; margin-top:1rem; background:var(--soft-surface); border:1px solid var(--card-border); border-radius:10px; padding:0.6rem 0.8rem;">
-              <span style="font-size:0.8rem; color:var(--text-muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${url}</span>
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-top:1rem; background:var(--soft-surface); border:1px solid var(--card-border); border-radius:10px; padding:0.6rem 0.8rem; flex-wrap:wrap;">
+              <span style="font-size:0.8rem; color:var(--text-muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:120px;">${url}</span>
               <button class="revoke-btn" onclick="copyAppealUrl('${url}')">Copy</button>
               <button class="revoke-btn" onclick="window.open('${url}', '_blank')">Open</button>
+              ${isBanForm
+                ? `<button class="revoke-btn" onclick="setBanAppealForm(null)">Unset as Ban Appeal Form</button>`
+                : `<button class="revoke-btn" onclick="setBanAppealForm('${f.id}')">Use as Ban Appeal Form</button>`}
             </div>
           ` : ''}
         `;
@@ -1890,6 +2012,22 @@
       }
     }
 
+    async function setBanAppealForm(formId) {
+      const res = await fetch('/api/appeals/set-ban-form', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        globalData = data.payload;
+        showToast(data.message, 'success');
+        loadAppeals();
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
     async function openAppealResponsesModal(id) {
       const res = await fetch(`/api/appeals/forms/${id}/responses`);
       const data = await res.json();
@@ -1922,6 +2060,360 @@
       document.getElementById('appealResponsesModal').classList.add('show');
     }
     function closeAppealResponsesModal() { document.getElementById('appealResponsesModal').classList.remove('show'); }
+
+    // ============================================================
+    // TICKETS — panel builder + active tickets
+    // ============================================================
+
+    async function loadTickets() {
+      try {
+        const [panelsRes, ticketsRes] = await Promise.all([
+          fetch('/api/tickets/panels'),
+          fetch('/api/tickets')
+        ]);
+        const panelsData = await panelsRes.json();
+        const ticketsData = await ticketsRes.json();
+        renderTicketPanels(panelsData.panels || []);
+        renderActiveTickets(ticketsData.tickets || []);
+      } catch (e) {
+        showToast('Failed to load tickets.', 'error');
+      }
+    }
+
+    function renderTicketPanels(panels) {
+      const list = document.getElementById('ticketPanelsList');
+      if (panels.length === 0) {
+        list.innerHTML = '<div class="card"><div class="empty-state">No ticket panels yet — create one to get started.</div></div>';
+        return;
+      }
+      list.innerHTML = '';
+      panels.forEach(p => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.style.marginBottom = '1rem';
+        card.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
+            <div>
+              <div style="display:flex; align-items:center; gap:0.6rem;">
+                <span style="font-weight:700; font-size:1rem;">${p.buttonEmoji || '🎫'} ${p.title}</span>
+                ${p.sentMessageId ? '<span class="status-pill">Live</span>' : '<span class="status-pill revoked">Not sent yet</span>'}
+                ${p.openCount > 0 ? `<span class="status-pill" style="background:var(--warning-soft); color:var(--warning);">${p.openCount} open</span>` : ''}
+              </div>
+              <div style="font-size:0.83rem; color:var(--text-muted); margin-top:0.3rem;">${p.description || ''}</div>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-shrink:0;">
+              <button class="revoke-btn" onclick="sendTicketPanel('${p.id}', this)">${p.sentMessageId ? 'Re-send' : 'Send'} Panel</button>
+              <button class="revoke-btn" style="color:var(--danger); border-color:rgba(248,113,113,0.3);" onclick="deleteTicketPanel('${p.id}', '${p.title.replace(/'/g, "\\'")}')">Delete</button>
+            </div>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function renderActiveTickets(allTickets) {
+      const open = allTickets.filter(t => t.status === 'open');
+      const list = document.getElementById('activeTicketsList');
+      if (open.length === 0) {
+        list.innerHTML = '<div class="card"><div class="empty-state">No open tickets right now.</div></div>';
+        return;
+      }
+      const card = document.createElement('div');
+      card.className = 'card';
+      open.forEach(t => {
+        card.innerHTML += `
+          <div class="activity-item">
+            <div>
+              <span class="activity-target">${t.userTag}</span>
+              <div class="activity-meta">
+                <span>Channel ID: ${t.channelId}</span>
+                <span>·</span>
+                <span>${timeAgo(t.createdAt)}</span>
+              </div>
+            </div>
+            <button class="revoke-btn" style="color:var(--danger); border-color:rgba(248,113,113,0.3);" onclick="closeTicketFromDashboard('${t.id}', this)">Close</button>
+          </div>
+        `;
+      });
+      list.innerHTML = '';
+      list.appendChild(card);
+    }
+
+    function openCreatePanelModal() {
+      const channelSelect = document.getElementById('tp_channelSelect');
+      channelSelect.innerHTML = '';
+      (globalData.channelsList || []).forEach(c => {
+        channelSelect.innerHTML += `<option value="${c.id}">#${c.name}</option>`;
+      });
+      const roleSelect = document.getElementById('tp_supportRoleSelect');
+      roleSelect.innerHTML = '<option value="">-- None --</option>';
+      (globalData.rolesList || []).forEach(r => {
+        roleSelect.innerHTML += `<option value="${r.id}">${r.name}</option>`;
+      });
+      document.getElementById('createPanelModal').classList.add('show');
+    }
+    function closeCreatePanelModal() { document.getElementById('createPanelModal').classList.remove('show'); }
+
+    async function createTicketPanel() {
+      const title = document.getElementById('tp_title').value.trim();
+      if (!title) return showToast('Please enter a title!', 'error');
+
+      const res = await fetch('/api/tickets/panels', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          description: document.getElementById('tp_description').value,
+          channelId: document.getElementById('tp_channelSelect').value,
+          supportRoleId: document.getElementById('tp_supportRoleSelect').value,
+          buttonLabel: document.getElementById('tp_buttonLabel').value,
+          buttonEmoji: document.getElementById('tp_buttonEmoji').value,
+          buttonStyle: document.getElementById('tp_buttonStyle').value,
+          welcomeMessage: document.getElementById('tp_welcomeMessage').value
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        closeCreatePanelModal();
+        showToast('Panel created! Click "Send Panel" to post it.', 'success');
+        loadTickets();
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function sendTicketPanel(id, btn) {
+      btn.disabled = true;
+      btn.innerText = '...';
+      const res = await fetch(`/api/tickets/panels/${id}/send`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message, 'success');
+        loadTickets();
+      } else {
+        showToast(data.error, 'error');
+        btn.disabled = false;
+        btn.innerText = 'Send Panel';
+      }
+    }
+
+    async function deleteTicketPanel(id, title) {
+      if (!confirm(`Delete "${title}"? This won't close existing tickets.`)) return;
+      const res = await fetch(`/api/tickets/panels/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Panel deleted.', 'success');
+        loadTickets();
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function closeTicketFromDashboard(id, btn) {
+      btn.disabled = true;
+      btn.innerText = '...';
+      const res = await fetch(`/api/tickets/${id}/close`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message, 'success');
+        loadTickets();
+      } else {
+        showToast(data.error, 'error');
+        btn.disabled = false;
+        btn.innerText = 'Close';
+      }
+    }
+
+    // ============================================================
+    // CHANNEL MANAGER — mass edit names/permissions, batched save
+    // ============================================================
+
+    let cmChannels = [];
+    let cmRoles = [];
+    let cmManagedPerms = [];
+    let cmPendingRenames = {};      // channelId -> newName
+    let cmPendingDeletions = new Set(); // channelId
+    let cmPendingPerms = {};        // channelId -> roleId -> { perm: 'allow'|'deny'|'neutral' }
+
+    const CM_TYPE_ICONS = { text: '#️⃣', voice: '🔊', announcement: '📢' };
+    const CM_PERM_SHORT = { ViewChannel: 'View', SendMessages: 'Send', ReadMessageHistory: 'History', ManageMessages: 'ManageMsg', Connect: 'Connect', Speak: 'Speak' };
+
+    async function loadChannelManager() {
+      cmPendingRenames = {};
+      cmPendingDeletions = new Set();
+      cmPendingPerms = {};
+      updateCmPendingCount();
+
+      try {
+        const res = await fetch('/api/channels/manage');
+        const data = await res.json();
+        if (!data.success) return showToast(data.error, 'error');
+        cmChannels = data.channels;
+        cmRoles = data.roles;
+        cmManagedPerms = data.managedPermissions;
+        renderChannelManager();
+      } catch (e) {
+        showToast('Failed to load channels.', 'error');
+      }
+    }
+
+    function renderChannelManager() {
+      const list = document.getElementById('channelManagerList');
+      if (cmChannels.length === 0) {
+        list.innerHTML = '<div class="card"><div class="empty-state">No channels found.</div></div>';
+        return;
+      }
+
+      list.innerHTML = '';
+      cmChannels.forEach(c => {
+        const row = document.createElement('div');
+        row.className = 'cm-channel-row';
+        row.id = `cm_row_${c.id}`;
+
+        const permHeaderCells = cmManagedPerms.map(p => `<span>${CM_PERM_SHORT[p] || p}</span>`).join('');
+        const permRoleRows = c.overwrites.map(ow => renderCmPermRow(c.id, ow.roleId, ow.roleName, ow.perms)).join('');
+        const roleOptions = cmRoles
+          .filter(r => !c.overwrites.some(ow => ow.roleId === r.id))
+          .map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+
+        row.innerHTML = `
+          <div class="cm-channel-head">
+            <span class="cm-channel-type">${CM_TYPE_ICONS[c.type] || '#️⃣'}</span>
+            <input type="text" class="cm-channel-name-input" id="cm_name_${c.id}" value="${c.name}" oninput="cmMarkRename('${c.id}', this)">
+            <span class="cm-channel-category">${c.parentName ? c.parentName : 'No Category'}</span>
+            <button class="revoke-btn" onclick="cmTogglePerms('${c.id}')">Permissions</button>
+            <button class="icon-btn" title="Mark for deletion" onclick="cmToggleDeletion('${c.id}', this)">🗑️</button>
+          </div>
+          <div class="cm-perms-panel" id="cm_perms_${c.id}">
+            <div class="cm-perm-header-row"><span>Role</span>${permHeaderCells}</div>
+            <div id="cm_perm_rows_${c.id}">${permRoleRows}</div>
+            ${roleOptions ? `
+              <div style="display:flex; gap:0.5rem; margin-top:0.6rem;">
+                <select id="cm_addrole_${c.id}" style="flex:1;">${roleOptions}</select>
+                <button class="revoke-btn" onclick="cmAddRoleOverride('${c.id}')">+ Add Override</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function renderCmPermRow(channelId, roleId, roleName, perms) {
+      const cells = cmManagedPerms.map(perm => {
+        const current = (cmPendingPerms[channelId] && cmPendingPerms[channelId][roleId] && cmPendingPerms[channelId][roleId][perm]) || perms[perm] || 'neutral';
+        return `
+          <select onchange="cmSetPerm('${channelId}', '${roleId}', '${perm}', this.value)">
+            <option value="neutral" ${current === 'neutral' ? 'selected' : ''}>–</option>
+            <option value="allow" ${current === 'allow' ? 'selected' : ''}>✅</option>
+            <option value="deny" ${current === 'deny' ? 'selected' : ''}>❌</option>
+          </select>
+        `;
+      }).join('');
+      return `<div class="cm-perm-role-row" id="cm_permrow_${channelId}_${roleId}"><span>${roleName}</span>${cells}</div>`;
+    }
+
+    function cmTogglePerms(channelId) {
+      document.getElementById(`cm_perms_${channelId}`).classList.toggle('expanded');
+    }
+
+    function cmMarkRename(channelId, input) {
+      const original = cmChannels.find(c => c.id === channelId);
+      if (original && input.value.trim() && input.value.trim() !== original.name) {
+        cmPendingRenames[channelId] = input.value.trim();
+        input.classList.add('dirty');
+      } else {
+        delete cmPendingRenames[channelId];
+        input.classList.remove('dirty');
+      }
+      updateCmPendingCount();
+    }
+
+    function cmToggleDeletion(channelId, btn) {
+      const row = document.getElementById(`cm_row_${channelId}`);
+      if (cmPendingDeletions.has(channelId)) {
+        cmPendingDeletions.delete(channelId);
+        row.classList.remove('marked-for-deletion');
+      } else {
+        cmPendingDeletions.add(channelId);
+        row.classList.add('marked-for-deletion');
+      }
+      updateCmPendingCount();
+    }
+
+    function cmSetPerm(channelId, roleId, perm, value) {
+      if (!cmPendingPerms[channelId]) cmPendingPerms[channelId] = {};
+      if (!cmPendingPerms[channelId][roleId]) cmPendingPerms[channelId][roleId] = {};
+      cmPendingPerms[channelId][roleId][perm] = value;
+      updateCmPendingCount();
+    }
+
+    function cmAddRoleOverride(channelId) {
+      const select = document.getElementById(`cm_addrole_${channelId}`);
+      const roleId = select.value;
+      const role = cmRoles.find(r => r.id === roleId);
+      if (!role) return;
+
+      const rowsContainer = document.getElementById(`cm_perm_rows_${channelId}`);
+      rowsContainer.insertAdjacentHTML('beforeend', renderCmPermRow(channelId, roleId, role.name, {}));
+      select.querySelector(`option[value="${roleId}"]`).remove();
+
+      // Pre-mark all perms neutral so this override is tracked even with no changes yet.
+      if (!cmPendingPerms[channelId]) cmPendingPerms[channelId] = {};
+      cmPendingPerms[channelId][roleId] = {};
+      cmManagedPerms.forEach(p => { cmPendingPerms[channelId][roleId][p] = 'neutral'; });
+    }
+
+    function updateCmPendingCount() {
+      const renameCount = Object.keys(cmPendingRenames).length;
+      const deleteCount = cmPendingDeletions.size;
+      let permCount = 0;
+      Object.values(cmPendingPerms).forEach(byRole => { permCount += Object.keys(byRole).length; });
+      const total = renameCount + deleteCount + permCount;
+      document.getElementById('cm_pendingCount').innerText = total ? `(${total})` : '';
+    }
+
+    async function saveChannelManagerChanges() {
+      const renames = Object.entries(cmPendingRenames).map(([channelId, newName]) => ({ channelId, newName }));
+      const deletions = Array.from(cmPendingDeletions);
+      const permissionUpdates = [];
+      Object.entries(cmPendingPerms).forEach(([channelId, byRole]) => {
+        Object.entries(byRole).forEach(([roleId, perms]) => {
+          permissionUpdates.push({ channelId, roleId, perms });
+        });
+      });
+
+      if (renames.length === 0 && deletions.length === 0 && permissionUpdates.length === 0) {
+        return showToast('No changes to save.', 'error');
+      }
+
+      const btn = document.getElementById('cm_saveBtn');
+      btn.disabled = true;
+      const originalText = btn.innerHTML;
+      btn.innerText = 'Saving...';
+
+      try {
+        const res = await fetch('/api/channels/bulk-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ renames, deletions, permissionUpdates })
+        });
+        const data = await res.json();
+        if (data.success) {
+          const r = data.results;
+          showToast(`Saved! ${r.renamed} renamed, ${r.permissionsUpdated} permission set(s), ${r.deleted} deleted${r.errors.length ? `, ${r.errors.length} error(s) — check console` : ''}.`, r.errors.length ? 'error' : 'success');
+          if (r.errors.length) console.error('[Channel Manager] Errors:', r.errors);
+          loadChannelManager();
+        } else {
+          showToast(data.error, 'error');
+        }
+      } catch (e) {
+        showToast('Failed to save changes.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+      }
+    }
 
     // ============================================================
     // LOA REQUESTS
@@ -2086,6 +2578,28 @@
           enabled: document.getElementById('log_enabled').checked,
           channelId: document.getElementById('log_channelSelect').value,
           events
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        renderDashboard(data.payload);
+        showToast(data.message, 'success');
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function saveWelcomeSettings() {
+      const res = await fetch('/api/welcome/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('wc_enabled').checked,
+          channelId: document.getElementById('wc_channelSelect').value,
+          autoRoleId: document.getElementById('wc_autoRoleSelect').value,
+          joinMessage: document.getElementById('wc_joinMessage').value,
+          leaveEnabled: document.getElementById('wc_leaveEnabled').checked,
+          leaveMessage: document.getElementById('wc_leaveMessage').value
         })
       });
       const data = await res.json();
@@ -2488,10 +3002,29 @@
       data.actions.forEach(a => {
         const item = document.createElement('div');
         item.className = 'activity-item';
+
+        let appealHtml = '';
+        if (a.appealStatus === 'pending') {
+          appealHtml = `
+            <div style="margin-top:0.6rem; background:var(--warning-soft); border-radius:8px; padding:0.6rem 0.8rem;">
+              <div style="font-size:0.78rem; font-weight:700; margin-bottom:0.3rem;">⏳ Appeal pending review</div>
+              <div style="font-size:0.82rem; margin-bottom:0.6rem;">${a.appealReason || ''}</div>
+              <div style="display:flex; gap:0.5rem;">
+                <button class="revoke-btn" onclick="resolveCaseAppeal('${a.id}', 'accept', this)">Accept</button>
+                <button class="revoke-btn" style="color:var(--danger); border-color:rgba(248,113,113,0.3);" onclick="resolveCaseAppeal('${a.id}', 'reject', this)">Reject</button>
+              </div>
+            </div>
+          `;
+        } else if (a.appealStatus === 'accepted') {
+          appealHtml = `<div class="activity-meta" style="margin-top:0.4rem;"><span class="status-pill">✅ Appeal accepted</span></div>`;
+        } else if (a.appealStatus === 'rejected') {
+          appealHtml = `<div class="activity-meta" style="margin-top:0.4rem;"><span class="status-pill revoked">❌ Appeal rejected</span></div>`;
+        }
+
         item.innerHTML = `
           <div class="activity-row">
             <div class="activity-icon-circle">${MOD_TYPE_ICONS[a.type] || '🛡️'}</div>
-            <div>
+            <div style="flex:1;">
               <span class="activity-badge ${a.type}">${a.type}</span>
               <span class="activity-target">${a.targetLabel}</span>
               <span class="status-pill ${a.status === 'revoked' ? 'revoked' : ''}">${a.status}</span>
@@ -2502,6 +3035,7 @@
                 <span>·</span>
                 <span>${timeAgo(a.timestamp)}</span>
               </div>
+              ${appealHtml}
             </div>
           </div>
           ${a.status === 'active' && a.type !== 'kick' ? `<button class="icon-btn" title="Revoke" onclick="revokeModerationAction('${a.id}', this)">🗑️</button>` : ''}
@@ -2522,6 +3056,19 @@
         showToast(data.error, 'error');
         btn.disabled = false;
         btn.innerText = '🗑️';
+      }
+    }
+
+    async function resolveCaseAppeal(id, decision, btn) {
+      btn.disabled = true;
+      const res = await fetch(`/api/moderation/actions/${id}/appeal/${decision}`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message, 'success');
+        loadModCenter();
+      } else {
+        showToast(data.error, 'error');
+        btn.disabled = false;
       }
     }
 

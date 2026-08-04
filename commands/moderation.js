@@ -16,9 +16,21 @@ module.exports = [
       if (!member) return interaction.reply({ content: '❌ Member not found in this server.', ephemeral: true });
       if (!member.kickable) return interaction.reply({ content: '❌ I cannot kick this member (role hierarchy).', ephemeral: true });
 
+      let dmSent = false;
+      try {
+        const embed = new EmbedBuilder()
+          .setTitle('🥾 You Were Kicked')
+          .setDescription(`You were kicked from **${interaction.guild.name}**.`)
+          .addFields({ name: 'Reason', value: reason })
+          .setColor('#f59e0b')
+          .setTimestamp();
+        await member.send({ embeds: [embed] });
+        dmSent = true;
+      } catch (e) { /* DMs closed */ }
+
       await member.kick(reason).catch(() => {});
       ctx.addAuditLog('KICK', `${interaction.user.tag} kicked ${target.tag} — ${reason}`);
-      await interaction.reply(`🥾 Kicked **${target.tag}** — ${reason}`);
+      await interaction.reply(`🥾 Kicked **${target.tag}** — ${reason}${dmSent ? '' : ' ⚠️ (DM failed — user has DMs closed)'}`);
     }
   },
   {
@@ -37,9 +49,28 @@ module.exports = [
       const member = await interaction.guild.members.fetch(target.id).catch(() => null);
       if (member && !member.bannable) return interaction.reply({ content: '❌ I cannot ban this member (role hierarchy).', ephemeral: true });
 
+      const record = ctx.addModerationAction({ type: 'ban', platform: 'discord', target: target.id, targetLabel: target.tag, reason, issuedBy: interaction.user.tag });
+      const appealUrl = ctx.getCaseAppealUrl(record.id);
+
+      // DM before the ban — can't reach them by DM after they're removed.
+      let dmSent = false;
+      if (member) {
+        try {
+          const embed = new EmbedBuilder()
+            .setTitle('🔨 You Were Banned')
+            .setDescription(`You were banned from **${interaction.guild.name}**.`)
+            .addFields({ name: 'Reason', value: reason })
+            .setColor('#ef4444')
+            .setTimestamp();
+          if (appealUrl) embed.addFields({ name: 'Appeal This Ban', value: appealUrl });
+          await member.send({ embeds: [embed] });
+          dmSent = true;
+        } catch (e) { /* DMs closed */ }
+      }
+
       await interaction.guild.members.ban(target.id, { reason }).catch(() => {});
       ctx.addAuditLog('BAN', `${interaction.user.tag} banned ${target.tag} — ${reason}`);
-      await interaction.reply({ content: `🔨 Banned **${target.tag}** — ${reason}`, ephemeral });
+      await interaction.reply({ content: `🔨 Banned **${target.tag}** — ${reason}${dmSent ? '' : ' ⚠️ (DM failed — user has DMs closed)'}`, ephemeral });
     }
   },
   {
@@ -77,9 +108,25 @@ module.exports = [
       if (!member) return interaction.reply({ content: '❌ Member not found.', ephemeral: true });
       if (!member.moderatable) return interaction.reply({ content: '❌ I cannot timeout this member (role hierarchy).', ephemeral: true });
 
+      const record = ctx.addModerationAction({ type: 'mute', platform: 'discord', target: target.id, targetLabel: target.tag, reason, duration: `${minutes}m`, issuedBy: interaction.user.tag });
+      const appealUrl = ctx.getCaseAppealUrl(record.id);
+
+      let dmSent = false;
+      try {
+        const embed = new EmbedBuilder()
+          .setTitle('⏱️ You Were Timed Out')
+          .setDescription(`You were timed out in **${interaction.guild.name}** for ${minutes} minute(s).`)
+          .addFields({ name: 'Reason', value: reason })
+          .setColor('#f59e0b')
+          .setTimestamp();
+        if (appealUrl) embed.addFields({ name: 'Appeal This', value: appealUrl });
+        await member.send({ embeds: [embed] });
+        dmSent = true;
+      } catch (e) { /* DMs closed */ }
+
       await member.timeout(minutes * 60 * 1000, reason);
       ctx.addAuditLog('TIMEOUT', `${interaction.user.tag} timed out ${target.tag} for ${minutes}m — ${reason}`);
-      await interaction.reply(`⏱️ Timed out **${target.tag}** for ${minutes} minutes — ${reason}`);
+      await interaction.reply(`⏱️ Timed out **${target.tag}** for ${minutes} minutes — ${reason}${dmSent ? '' : ' ⚠️ (DM failed — user has DMs closed)'}`);
     }
   },
   {
@@ -170,6 +217,10 @@ module.exports = [
       const current = (ctx.userWarnings.get(target.id) || 0) + 1;
       ctx.userWarnings.set(target.id, current);
 
+      const record = ctx.addModerationAction({ type: 'warn', platform: 'discord', target: target.id, targetLabel: target.tag, reason, issuedBy: interaction.user.tag });
+      const appealUrl = ctx.getCaseAppealUrl(record.id);
+
+      let dmSent = false;
       try {
         const embed = new EmbedBuilder()
           .setTitle('⚠️ Warning Received')
@@ -177,7 +228,9 @@ module.exports = [
           .addFields({ name: 'Reason', value: reason }, { name: 'Strike', value: `${current}/${ctx.botState.autoMod.maxWarnings}` })
           .setColor('#ffcc4d')
           .setTimestamp();
+        if (appealUrl) embed.addFields({ name: 'Appeal This', value: appealUrl });
         await target.send({ embeds: [embed] });
+        dmSent = true;
       } catch (e) { /* DMs closed */ }
 
       ctx.addAuditLog('WARNING', `${interaction.user.tag} warned ${target.tag} (${current}/${ctx.botState.autoMod.maxWarnings}) — ${reason}`);
@@ -187,10 +240,10 @@ module.exports = [
         const timeoutMs = ctx.botState.autoMod.timeoutHours * 60 * 60 * 1000;
         await member.timeout(timeoutMs, `Reached max warnings: ${reason}`);
         ctx.addAuditLog('TIMEOUT', `${target.tag} auto-timed out after reaching max warnings`);
-        return interaction.reply(`⚠️ Warned **${target.tag}** [${current}/${ctx.botState.autoMod.maxWarnings}] — limit reached, timed out for ${ctx.botState.autoMod.timeoutHours}h.`);
+        return interaction.reply(`⚠️ Warned **${target.tag}** [${current}/${ctx.botState.autoMod.maxWarnings}] — limit reached, timed out for ${ctx.botState.autoMod.timeoutHours}h.${dmSent ? '' : ' ⚠️ (DM failed — user has DMs closed)'}`);
       }
 
-      await interaction.reply(`⚠️ Warned **${target.tag}** [${current}/${ctx.botState.autoMod.maxWarnings}] — ${reason}`);
+      await interaction.reply(`⚠️ Warned **${target.tag}** [${current}/${ctx.botState.autoMod.maxWarnings}] — ${reason}${dmSent ? '' : ' ⚠️ (DM failed — user has DMs closed)'}`);
     }
   },
   {

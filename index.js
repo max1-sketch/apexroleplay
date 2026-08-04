@@ -8,6 +8,10 @@ const {
   ActivityType,
   REST,
   Routes,
+  ChannelType,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
 } = require('discord.js');
 const express = require('express');
 const http = require('http');
@@ -25,14 +29,20 @@ app.get('/appeal/:slug', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'appeal.html'));
 });
 
+// Public per-case appeal page — one per ban/mute/warn action. The page's
+// own JS reads the action id out of the URL.
+app.get('/case-appeal/:id', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'case-appeal.html'));
+});
+
 // Direct-navigation dashboard tab URLs (e.g. /livechat, /moderation) — all
 // serve the same index.html; the page's own JS reads the path and opens
 // the matching tab. Keeps a normal page refresh / typed URL / shared link
 // landing on the right tab instead of always resetting to the Dashboard.
 const DASHBOARD_TAB_SLUGS = [
   'dashboard', 'livechat', 'automod', 'moderation', 'remotemod', 'gamemanager',
-  'bypasses', 'analytics', 'audit', 'logging', 'commands', 'announcer', 'economy',
-  'tickets', 'database', 'webhooks', 'developer', 'landingpage', 'joinroles',
+  'bypasses', 'analytics', 'audit', 'logging', 'welcome', 'commands', 'announcer', 'economy',
+  'tickets', 'database', 'webhooks', 'developer', 'channelmanager', 'landingpage', 'joinroles',
   'applications', 'appeals', 'staffmanagement', 'bindings', 'groupmanager', 'loa'
 ];
 DASHBOARD_TAB_SLUGS.forEach(slug => {
@@ -106,7 +116,13 @@ let botState = {
     ],
     bypassRoles: [],
     bypassChannels: [],
-    roastTargets: [] // Discord user IDs who get a savage roast instead of the normal strike message
+    roastTargets: [], // Discord user IDs who get a savage roast instead of the normal strike message
+    antiPing: {
+      enabled: true,
+      protectedUserIds: [], // pinging any of these users triggers a roast on the pinger
+      bypassRoleIds: [],
+      bypassUserIds: []
+    }
   },
   economy: {
     enabled: true,
@@ -135,6 +151,17 @@ let botState = {
       channelCreate: true,
       channelDelete: true
     }
+  },
+  welcome: {
+    enabled: false,
+    channelId: null,
+    autoRoleId: null,
+    joinMessage: 'Welcome {user} to {server}! We now have {membercount} members.',
+    leaveEnabled: true,
+    leaveMessage: '{username} has left {server}.'
+  },
+  appeals: {
+    banAppealFormId: null // which published appeal form (from appealForms) gets linked in ban DMs
   }
 };
 
@@ -214,9 +241,49 @@ const MANUAL_ROAST_LINES = [
 // "Clear Log" button on the dashboard (or deleting the file by hand).
 // ===================================================================
 const DATA_DIR = path.join(__dirname, 'data');
-const CHAT_LOG_FILE = path.join(DATA_DIR, 'chatlog.json');
-
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// ===================================================================
+// BOT SETTINGS PERSISTENCE — botState (AutoMod rules, bypasses, economy
+// config, logging, welcome, GIF responder, everything configured from the
+// dashboard) now survives restarts/redeploys instead of resetting to
+// defaults every time. Deep-merges the saved file onto the hardcoded
+// defaults above, so a setting added in a future update that isn't in an
+// old save file still gets a sane default instead of being undefined.
+// ===================================================================
+const BOTSTATE_FILE = path.join(DATA_DIR, 'botstate.json');
+
+function deepMergeBotState(defaults, saved) {
+  if (Array.isArray(defaults)) return Array.isArray(saved) ? saved : defaults;
+  if (defaults && typeof defaults === 'object' && saved && typeof saved === 'object') {
+    const result = { ...defaults };
+    for (const key of Object.keys(saved)) {
+      result[key] = deepMergeBotState(defaults[key], saved[key]);
+    }
+    return result;
+  }
+  return saved !== undefined ? saved : defaults;
+}
+
+try {
+  if (fs.existsSync(BOTSTATE_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(BOTSTATE_FILE, 'utf8'));
+    botState = deepMergeBotState(botState, saved);
+    console.log('[BOTSTATE] Loaded saved settings from disk.');
+  }
+} catch (err) {
+  console.error('[BOTSTATE] Failed to load saved settings, using defaults:', err.message);
+}
+
+function saveBotState() {
+  try {
+    fs.writeFileSync(BOTSTATE_FILE, JSON.stringify(botState));
+  } catch (err) {
+    console.error('[BOTSTATE] Failed to save settings to disk:', err.message);
+  }
+}
+
+const CHAT_LOG_FILE = path.join(DATA_DIR, 'chatlog.json');
 
 let chatHistory = [];
 try {
@@ -274,6 +341,23 @@ function slugify(title) {
     .slice(0, 40) || 'appeal';
   const suffix = Math.random().toString(36).slice(2, 7);
   return `${base}-${suffix}`;
+}
+
+// Resolves the ban-appeal link to include in ban DMs, if one is configured
+// in the Appeals tab and that form is actually published. baseUrl comes
+// from the incoming request when triggered via the dashboard; for
+// Discord-slash-command-triggered bans there's no request to read a host
+// from, so it falls back to the PUBLIC_URL env var (set this to your
+// Render URL or custom domain, e.g. https://apexroleplay.com).
+function getBanAppealUrl(baseUrl) {
+  const formId = botState.appeals.banAppealFormId;
+  if (!formId) return null;
+  const form = appealForms.find(f => f.id === formId);
+  if (!form || form.status !== 'published') return null;
+
+  const base = baseUrl || process.env.PUBLIC_URL;
+  if (!base) return null;
+  return `${base.replace(/\/$/, '')}/appeal/${form.slug}`;
 }
 
 // ===================================================================
@@ -592,19 +676,88 @@ function broadcastBotStatus() {
 // ===================================================================
 // UNIFIED MODERATION CENTER — tracks bans/mutes/warnings/kicks across
 // both Discord and Roblox in one list, powering the "Moderation" tab.
+// Each Discord ban/mute/warn also gets a one-shot appeal case: the user
+// gets a link in their DM, can submit exactly one appeal for that
+// specific action, and staff accept/reject it from the dashboard.
 // ===================================================================
+const MODERATION_ACTIONS_FILE = path.join(DATA_DIR, 'moderation-actions.json');
+
 let moderationActions = [];
+try {
+  if (fs.existsSync(MODERATION_ACTIONS_FILE)) {
+    moderationActions = JSON.parse(fs.readFileSync(MODERATION_ACTIONS_FILE, 'utf8'));
+    console.log(`[MODERATION] Loaded ${moderationActions.length} action(s) from disk.`);
+  }
+} catch (err) {
+  console.error('[MODERATION] Failed to load saved moderation actions, starting fresh:', err.message);
+}
+
+function saveModerationActions() {
+  try {
+    fs.writeFileSync(MODERATION_ACTIONS_FILE, JSON.stringify(moderationActions));
+  } catch (err) {
+    console.error('[MODERATION] Failed to save moderation actions to disk:', err.message);
+  }
+}
 
 function addModerationAction(record) {
   const action = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: record.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     status: 'active',
     timestamp: Date.now(),
+    appealStatus: 'none', // 'none' | 'pending' | 'accepted' | 'rejected'
+    appealReason: null,
+    appealSubmittedAt: null,
+    appealResolvedAt: null,
     ...record
   };
   moderationActions.unshift(action);
   if (moderationActions.length > 500) moderationActions.pop();
+  saveModerationActions();
   return action;
+}
+
+// Builds the link included in ban/mute/warn DMs. baseUrl comes from the
+// request when triggered via the dashboard; for slash-command-triggered
+// actions there's no request to read a host from, so it falls back to
+// PUBLIC_URL (same env var used for the general ban-appeal-form link).
+function getCaseAppealUrl(actionId, baseUrl) {
+  const base = baseUrl || process.env.PUBLIC_URL;
+  if (!base) return null;
+  return `${base.replace(/\/$/, '')}/case-appeal/${actionId}`;
+}
+
+// ===================================================================
+// TICKET SYSTEM — staff build panels on the dashboard (title, description,
+// button style, support role, welcome message), send them to a channel,
+// and members click the button to open a private ticket channel. One open
+// ticket per panel per user at a time. Panels + tickets persist to disk.
+// ===================================================================
+const TICKETS_FILE = path.join(DATA_DIR, 'tickets.json');
+
+let ticketPanels = [];
+let tickets = [];
+try {
+  if (fs.existsSync(TICKETS_FILE)) {
+    const loaded = JSON.parse(fs.readFileSync(TICKETS_FILE, 'utf8'));
+    ticketPanels = loaded.panels || [];
+    tickets = loaded.tickets || [];
+    console.log(`[TICKETS] Loaded ${ticketPanels.length} panel(s) and ${tickets.length} ticket(s) from disk.`);
+  }
+} catch (err) {
+  console.error('[TICKETS] Failed to load saved ticket data, starting fresh:', err.message);
+}
+
+function saveTickets() {
+  try {
+    fs.writeFileSync(TICKETS_FILE, JSON.stringify({ panels: ticketPanels, tickets }));
+  } catch (err) {
+    console.error('[TICKETS] Failed to save ticket data to disk:', err.message);
+  }
+}
+
+function fillTicketPlaceholders(template, userId) {
+  return (template || '').replace(/{user}/g, `<@${userId}>`);
 }
 
 // Parses "5m", "1h", "7d" etc into milliseconds. Returns null for blank/invalid (permanent).
@@ -664,8 +817,12 @@ function inspectMessage(content) {
     return { violated: true, reason: 'Discord Invite Link' };
   }
 
-  if (botState.autoMod.blockLinks && /https?:\/\/[^\s]+/i.test(content) && !content.includes('tenor.com')) {
-    return { violated: true, reason: 'External Web Link' };
+  if (botState.autoMod.blockLinks && /https?:\/\/[^\s]+/i.test(content)) {
+    const isGifLink = /\.gif(\?\S*)?(\s|$)/i.test(content)
+      || /(tenor\.com|giphy\.com|klipy\.com|media\.discordapp\.net|cdn\.discordapp\.com)/i.test(content);
+    if (!isGifLink) {
+      return { violated: true, reason: 'External Web Link' };
+    }
   }
 
   return { violated: false };
@@ -765,7 +922,95 @@ client.on('error', (err) => {
   broadcastBotStatus();
 });
 
+async function handleTicketButton(interaction) {
+  const customId = interaction.customId;
+
+  if (customId.startsWith('ticket_open_')) {
+    const panelId = customId.slice('ticket_open_'.length);
+    const panel = ticketPanels.find(p => p.id === panelId);
+    if (!panel) return interaction.reply({ content: '❌ This ticket panel no longer exists.', ephemeral: true });
+
+    const existing = tickets.find(t => t.panelId === panelId && t.userId === interaction.user.id && t.status === 'open');
+    if (existing) {
+      return interaction.reply({ content: `❌ You already have an open ticket for this: <#${existing.channelId}>`, ephemeral: true });
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    const guild = interaction.guild;
+    const overwrites = [
+      { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+      { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+      { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] }
+    ];
+    if (panel.supportRoleId) {
+      overwrites.push({ id: panel.supportRoleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
+    }
+
+    let channel;
+    try {
+      channel = await guild.channels.create({
+        name: `ticket-${interaction.user.username}`.slice(0, 90).toLowerCase().replace(/[^a-z0-9-]/g, '-'),
+        type: ChannelType.GuildText,
+        permissionOverwrites: overwrites,
+        topic: `Ticket for ${interaction.user.tag} — panel: ${panel.title}`
+      });
+    } catch (err) {
+      return interaction.editReply({ content: `❌ Failed to create ticket channel: ${err.message}` });
+    }
+
+    const ticketId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    tickets.unshift({
+      id: ticketId, panelId, userId: interaction.user.id, userTag: interaction.user.tag,
+      channelId: channel.id, status: 'open', claimedBy: null, createdAt: Date.now(), closedAt: null, closedBy: null
+    });
+    saveTickets();
+    addAuditLog('TICKET_OPENED', `${interaction.user.tag} opened a ticket via panel "${panel.title}"`);
+
+    const closeRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`ticket_close_${ticketId}`).setLabel('Close Ticket').setStyle(ButtonStyle.Danger).setEmoji('🔒')
+    );
+    const welcomeEmbed = new EmbedBuilder()
+      .setTitle(panel.title)
+      .setDescription(fillTicketPlaceholders(panel.welcomeMessage, interaction.user.id) || `Thanks for reaching out, <@${interaction.user.id}>! Staff will be with you shortly.`)
+      .setColor('#3b82f6');
+
+    await channel.send({
+      content: panel.supportRoleId ? `<@&${panel.supportRoleId}>` : undefined,
+      embeds: [welcomeEmbed],
+      components: [closeRow]
+    });
+    await interaction.editReply({ content: `✅ Ticket created: ${channel}` });
+  } else if (customId.startsWith('ticket_close_')) {
+    const ticketId = customId.slice('ticket_close_'.length);
+    const ticket = tickets.find(t => t.id === ticketId);
+    if (!ticket) return interaction.reply({ content: '❌ Ticket not found.', ephemeral: true });
+    if (ticket.status === 'closed') return interaction.reply({ content: '❌ This ticket is already closed.', ephemeral: true });
+
+    ticket.status = 'closed';
+    ticket.closedAt = Date.now();
+    ticket.closedBy = interaction.user.tag;
+    saveTickets();
+    addAuditLog('TICKET_CLOSED', `${interaction.user.tag} closed a ticket (opened by ${ticket.userTag})`);
+
+    await interaction.reply('🔒 Closing this ticket in 5 seconds...');
+    setTimeout(async () => {
+      const channel = await client.channels.fetch(ticket.channelId).catch(() => null);
+      if (channel) await channel.delete().catch(() => {});
+    }, 5000);
+  }
+}
+
 client.on('interactionCreate', async (interaction) => {
+  if (interaction.isButton()) {
+    return handleTicketButton(interaction).catch(err => {
+      console.error('[TICKETS] Button handler error:', err);
+      const payload = { content: `❌ Something went wrong: ${err.message}`, ephemeral: true };
+      if (interaction.replied || interaction.deferred) interaction.editReply(payload).catch(() => {});
+      else interaction.reply(payload).catch(() => {});
+    });
+  }
+
   if (!interaction.isChatInputCommand()) return;
 
   const command = client.commands.get(interaction.commandName);
@@ -778,7 +1023,8 @@ client.on('interactionCreate', async (interaction) => {
     getBalance, setBalance, addBalance, getCooldown, setCooldown, clearCooldown,
     getAllBalances: () => economyBalances,
     getShields, addShields, useShieldCharge,
-    submitLoaRequest
+    submitLoaRequest, getBanAppealUrl, saveBotState,
+    addModerationAction, getCaseAppealUrl
   };
 
   try {
@@ -877,6 +1123,14 @@ client.on('messageUpdate', async (oldMessage, newMessage) => {
   await sendLogEvent('messageEdit', embed);
 });
 
+function fillWelcomePlaceholders(template, member) {
+  return (template || '')
+    .replace(/{user}/g, `<@${member.id}>`)
+    .replace(/{username}/g, member.user.username)
+    .replace(/{server}/g, member.guild.name)
+    .replace(/{membercount}/g, member.guild.memberCount);
+}
+
 client.on('guildMemberAdd', async (member) => {
   const embed = new EmbedBuilder()
     .setTitle('📥 Member Joined')
@@ -886,6 +1140,23 @@ client.on('guildMemberAdd', async (member) => {
     .setThumbnail(member.user.displayAvatarURL())
     .setTimestamp();
   await sendLogEvent('memberJoin', embed);
+
+  // Welcome message + autorole
+  if (botState.welcome.enabled && botState.welcome.channelId) {
+    try {
+      const channel = await client.channels.fetch(botState.welcome.channelId).catch(() => null);
+      if (channel) await channel.send(fillWelcomePlaceholders(botState.welcome.joinMessage, member));
+    } catch (err) {
+      console.error('[WELCOME] Failed to send join message:', err.message);
+    }
+  }
+  if (botState.welcome.autoRoleId) {
+    try {
+      await member.roles.add(botState.welcome.autoRoleId);
+    } catch (err) {
+      console.error('[WELCOME] Failed to assign autorole:', err.message);
+    }
+  }
 });
 
 client.on('guildMemberRemove', async (member) => {
@@ -896,6 +1167,15 @@ client.on('guildMemberRemove', async (member) => {
     .setThumbnail(member.user.displayAvatarURL())
     .setTimestamp();
   await sendLogEvent('memberLeave', embed);
+
+  if (botState.welcome.enabled && botState.welcome.leaveEnabled && botState.welcome.channelId) {
+    try {
+      const channel = await client.channels.fetch(botState.welcome.channelId).catch(() => null);
+      if (channel) await channel.send(fillWelcomePlaceholders(botState.welcome.leaveMessage, member));
+    } catch (err) {
+      console.error('[WELCOME] Failed to send leave message:', err.message);
+    }
+  }
 });
 
 client.on('guildBanAdd', async (ban) => {
@@ -957,6 +1237,8 @@ client.on('channelDelete', async (channel) => {
 client.on('messageCreate', async (message) => {
   if (message.author.bot || !message.guild) return;
 
+  try {
+
   // GIF Responder — independent of AutoMod. Fires for a specific configured
   // user, in every channel, every message. Toggle with /gifresponder.
   if (
@@ -967,13 +1249,27 @@ client.on('messageCreate', async (message) => {
     message.channel.send(botState.gifResponder.gifUrl).catch(err => console.error('[GIF RESPONDER] Failed to send:', err.message));
   }
 
+  // Anti-Ping — independent of general AutoMod. If this message @mentions a
+  // protected user, roast the pinger (unless they're bypassed by role/id).
+  const antiPing = botState.autoMod.antiPing;
+  if (antiPing.enabled && antiPing.protectedUserIds.length > 0 && message.mentions.users.size > 0) {
+    const pingedProtected = message.mentions.users.some(u => antiPing.protectedUserIds.includes(u.id));
+    const authorBypassed = antiPing.bypassUserIds.includes(message.author.id)
+      || (message.member && message.member.roles.cache.some(r => antiPing.bypassRoleIds.includes(r.id)));
+
+    if (pingedProtected && !authorBypassed) {
+      const line = ROAST_LINES[Math.floor(Math.random() * ROAST_LINES.length)];
+      message.channel.send(`🚨 <@${message.author.id}> ${line}`).catch(err => console.error('[ANTI-PING] Failed to send roast:', err.message));
+    }
+  }
+
   // Figure out up front whether this message would be flagged, so the
   // Live Chat feed can show it even though the message may get deleted
   // a moment later by the AutoMod block below.
   const isExempt = !botState.autoMod.enabled
     || botState.isMaintenanceMode
     || botState.autoMod.bypassChannels.includes(message.channel.id)
-    || message.member.roles.cache.some(r => botState.autoMod.bypassRoles.includes(r.id));
+    || (message.member && message.member.roles.cache.some(r => botState.autoMod.bypassRoles.includes(r.id)));
 
   const precheck = isExempt ? { violated: false } : inspectMessage(message.content);
 
@@ -1028,7 +1324,7 @@ client.on('messageCreate', async (message) => {
           console.log(`Failed to DM user ${message.author.tag}`);
         }
 
-        if (message.member.moderatable) {
+        if (message.member && message.member.moderatable) {
           await message.member.timeout(timeoutMs, `AutoMod Limit Reached: ${result.reason}`);
           if (isRoastTarget) {
             message.channel.send(`⛔ **${message.author.tag}** just got timed out for ${botState.autoMod.timeoutHours}h. ${roastLine}`);
@@ -1045,6 +1341,9 @@ client.on('messageCreate', async (message) => {
     } catch (err) {
       console.error('[AUTOMOD ERROR]', err.message);
     }
+  }
+  } catch (err) {
+    console.error('[MESSAGE HANDLER ERROR] Something in messageCreate threw unexpectedly — message processing continues for future messages:', err);
   }
 });
 
@@ -1086,6 +1385,7 @@ app.post('/api/words/add', (req, res) => {
   const cleanWord = word.trim().toLowerCase();
   if (!botState.autoMod.customBadWords.includes(cleanWord)) {
     botState.autoMod.customBadWords.push(cleanWord);
+    saveBotState();
     addAuditLog('AUTOMOD_WORD_ADD', `Added "${cleanWord}" to word filter.`);
   }
 
@@ -1098,6 +1398,7 @@ app.post('/api/words/remove', (req, res) => {
   if (!word) return res.status(400).json({ success: false, error: 'No word provided.' });
 
   botState.autoMod.customBadWords = botState.autoMod.customBadWords.filter(w => w !== word.toLowerCase());
+  saveBotState();
   addAuditLog('AUTOMOD_WORD_REMOVE', `Removed "${word}" from word filter.`);
 
   res.json({ success: true, message: `Removed "${word}" from AutoMod filter!`, payload: getPayload() });
@@ -1106,6 +1407,7 @@ app.post('/api/words/remove', (req, res) => {
 // 3. UPDATE AUTOMOD SETTINGS
 app.post('/api/automod/update', (req, res) => {
   botState.autoMod = { ...botState.autoMod, ...req.body };
+  saveBotState();
   addAuditLog('AUTOMOD_CONFIG', 'Updated AutoMod rules and thresholds.');
   res.json({ success: true, message: 'AutoMod settings updated!', payload: getPayload() });
 });
@@ -1117,6 +1419,7 @@ app.post('/api/economy/update', (req, res) => {
   if (startingBalance !== undefined) botState.economy.startingBalance = Math.max(0, parseInt(startingBalance) || 0);
   if (dailyReward !== undefined) botState.economy.dailyReward = Math.max(0, parseInt(dailyReward) || 0);
   if (currencyName !== undefined && currencyName.trim()) botState.economy.currencyName = currencyName.trim();
+  saveBotState();
   addAuditLog('ECONOMY_CONFIG', 'Updated Economy settings.');
   res.json({ success: true, message: 'Economy settings saved!', payload: getPayload() });
 });
@@ -1127,6 +1430,7 @@ app.post('/api/gif-responder/update', (req, res) => {
   if (enabled !== undefined) botState.gifResponder.enabled = !!enabled;
   if (targetUserId !== undefined && targetUserId.trim()) botState.gifResponder.targetUserId = targetUserId.trim();
   if (gifUrl !== undefined) botState.gifResponder.gifUrl = gifUrl.trim();
+  saveBotState();
   addAuditLog('GIF_RESPONDER_CONFIG', 'Updated GIF Responder settings.');
   res.json({ success: true, message: 'GIF Responder settings saved!', payload: getPayload() });
 });
@@ -1137,8 +1441,23 @@ app.post('/api/logging/update', (req, res) => {
   if (enabled !== undefined) botState.logging.enabled = !!enabled;
   if (channelId !== undefined) botState.logging.channelId = channelId || null;
   if (events !== undefined) botState.logging.events = { ...botState.logging.events, ...events };
+  saveBotState();
   addAuditLog('LOGGING_CONFIG', 'Updated Logging settings.');
   res.json({ success: true, message: 'Logging settings saved!', payload: getPayload() });
+});
+
+// 3E. UPDATE WELCOME/GOODBYE CONFIG
+app.post('/api/welcome/update', (req, res) => {
+  const { enabled, channelId, autoRoleId, joinMessage, leaveEnabled, leaveMessage } = req.body;
+  if (enabled !== undefined) botState.welcome.enabled = !!enabled;
+  if (channelId !== undefined) botState.welcome.channelId = channelId || null;
+  if (autoRoleId !== undefined) botState.welcome.autoRoleId = autoRoleId || null;
+  if (joinMessage !== undefined) botState.welcome.joinMessage = joinMessage;
+  if (leaveEnabled !== undefined) botState.welcome.leaveEnabled = !!leaveEnabled;
+  if (leaveMessage !== undefined) botState.welcome.leaveMessage = leaveMessage;
+  saveBotState();
+  addAuditLog('WELCOME_CONFIG', 'Updated Welcome/Goodbye settings.');
+  res.json({ success: true, message: 'Welcome settings saved!', payload: getPayload() });
 });
 
 // 4. UPDATE BYPASS ROLES & CHANNELS
@@ -1146,6 +1465,7 @@ app.post('/api/bypass/update', (req, res) => {
   const { roles, channels } = req.body;
   botState.autoMod.bypassRoles = roles || [];
   botState.autoMod.bypassChannels = channels || [];
+  saveBotState();
   addAuditLog('BYPASS_UPDATE', 'Updated AutoMod role/channel bypass lists.');
   res.json({ success: true, message: 'Bypass settings saved!', payload: getPayload() });
 });
@@ -1159,6 +1479,7 @@ app.post('/api/automod/roast-targets/add', async (req, res) => {
   if (!botState.autoMod.roastTargets.includes(userId)) {
     botState.autoMod.roastTargets.push(userId);
   }
+  saveBotState();
 
   // Try to resolve a tag for a nicer audit log line — non-fatal if it fails.
   let label = userId;
@@ -1176,8 +1497,46 @@ app.post('/api/automod/roast-targets/add', async (req, res) => {
 app.post('/api/automod/roast-targets/remove', (req, res) => {
   const { userId } = req.body;
   botState.autoMod.roastTargets = botState.autoMod.roastTargets.filter(id => id !== userId);
+  saveBotState();
   addAuditLog('ROAST_TARGET_REMOVE', `Removed user ID ${userId} from the AutoMod roast list.`);
   res.json({ success: true, message: 'Removed from roast list.', payload: getPayload() });
+});
+
+// 4C2. ANTI-PING SETTINGS
+app.post('/api/automod/antiping/update', (req, res) => {
+  const { enabled } = req.body;
+  if (enabled !== undefined) botState.autoMod.antiPing.enabled = !!enabled;
+  saveBotState();
+  addAuditLog('ANTIPING_CONFIG', `Anti-Ping ${botState.autoMod.antiPing.enabled ? 'enabled' : 'disabled'}.`);
+  res.json({ success: true, message: 'Anti-Ping settings saved!', payload: getPayload() });
+});
+
+app.post('/api/automod/antiping/protected/add', (req, res) => {
+  const { userId } = req.body;
+  if (!userId || !/^\d+$/.test(userId)) return res.status(400).json({ success: false, error: "That doesn't look like a valid Discord user ID." });
+  if (!botState.autoMod.antiPing.protectedUserIds.includes(userId)) {
+    botState.autoMod.antiPing.protectedUserIds.push(userId);
+    saveBotState();
+  }
+  addAuditLog('ANTIPING_PROTECT_ADD', `Added user ID ${userId} to Anti-Ping protection.`);
+  res.json({ success: true, message: 'Protected! Anyone who pings them now gets roasted.', payload: getPayload() });
+});
+
+app.post('/api/automod/antiping/protected/remove', (req, res) => {
+  const { userId } = req.body;
+  botState.autoMod.antiPing.protectedUserIds = botState.autoMod.antiPing.protectedUserIds.filter(id => id !== userId);
+  saveBotState();
+  addAuditLog('ANTIPING_PROTECT_REMOVE', `Removed user ID ${userId} from Anti-Ping protection.`);
+  res.json({ success: true, message: 'Removed from protection.', payload: getPayload() });
+});
+
+app.post('/api/automod/antiping/bypass/update', (req, res) => {
+  const { roleIds, userIds } = req.body;
+  botState.autoMod.antiPing.bypassRoleIds = roleIds || [];
+  botState.autoMod.antiPing.bypassUserIds = userIds || [];
+  saveBotState();
+  addAuditLog('ANTIPING_BYPASS_UPDATE', 'Updated Anti-Ping bypass roles/users.');
+  res.json({ success: true, message: 'Bypass list saved!', payload: getPayload() });
 });
 
 // 4D. SEND A ONE-OFF ROAST — pings the user in the chosen channel right now
@@ -1202,6 +1561,7 @@ app.post('/api/automod/send-roast', async (req, res) => {
 // 5. MAINTENANCE TOGGLE
 app.post('/api/bot/maintenance', (req, res) => {
   botState.isMaintenanceMode = !botState.isMaintenanceMode;
+  saveBotState();
   addAuditLog('MAINTENANCE', `Maintenance mode set to ${botState.isMaintenanceMode}`);
   console.log('[PRESENCE DEBUG] maintenance route hit, about to call updatePresence(). isMaintenanceMode is now:', botState.isMaintenanceMode);
   updatePresence();
@@ -1215,6 +1575,7 @@ app.post('/api/bot/presence', (req, res) => {
   botState.activityType = activityType;
   botState.activityText = activityText;
   botState.streamUrl = streamUrl;
+  saveBotState();
   updatePresence();
   addAuditLog('PRESENCE_UPDATE', `Set status: ${activityType} - ${activityText}`);
   res.json({ success: true, message: 'Presence settings saved!', payload: getPayload() });
@@ -1244,7 +1605,7 @@ app.post('/api/moderation/action', async (req, res) => {
     if (!member) return res.status(400).json({ success: false, error: 'Member not found.' });
 
     let dmSent = false;
-    const sendDm = async (actName, details) => {
+    const sendDm = async (actName, details, appealUrl) => {
       try {
         if (useEmbed) {
           const embed = new EmbedBuilder()
@@ -1253,9 +1614,12 @@ app.post('/api/moderation/action', async (req, res) => {
             .addFields({ name: 'Details', value: details })
             .setColor(embedColor || '#6366f1')
             .setTimestamp();
+          if (appealUrl) embed.addFields({ name: 'Appeal This Ban', value: appealUrl });
           await member.send({ embeds: [embed] });
         } else {
-          await member.send(`Notice: You received a **${actName}** in Apex Roleplay. Reason: ${reason || 'Staff action'}`);
+          let content = `Notice: You received a **${actName}** in Apex Roleplay. Reason: ${reason || 'Staff action'}`;
+          if (appealUrl) content += `\nAppeal this ban: ${appealUrl}`;
+          await member.send(content);
         }
         return true;
       } catch (e) {
@@ -1297,7 +1661,8 @@ app.post('/api/moderation/action', async (req, res) => {
     }
 
     if (action === 'ban') {
-      dmSent = await sendDm('BAN', `Reason: ${reason || 'Staff Action'}`);
+      const appealUrl = getBanAppealUrl(`${req.protocol}://${req.get('host')}`);
+      dmSent = await sendDm('BAN', `Reason: ${reason || 'Staff Action'}`, appealUrl);
       await member.ban({ reason });
       addAuditLog('BAN', `Banned ${member.user.tag}`);
       return res.json({ success: true, message: `Banned ${member.user.tag}!` });
@@ -1572,6 +1937,20 @@ app.get('/api/appeals/forms', (req, res) => {
   res.json({ forms });
 });
 
+// 22B2. SET BAN APPEAL FORM — designates which published form gets linked in ban DMs
+app.post('/api/appeals/set-ban-form', (req, res) => {
+  const { formId } = req.body;
+  if (formId) {
+    const form = appealForms.find(f => f.id === formId);
+    if (!form) return res.status(404).json({ success: false, error: 'Form not found.' });
+    if (form.status !== 'published') return res.status(400).json({ success: false, error: 'Only published forms can be used for ban appeals.' });
+  }
+  botState.appeals.banAppealFormId = formId || null;
+  saveBotState();
+  addAuditLog('APPEALS_CONFIG', formId ? `Set ban appeal form to "${appealForms.find(f => f.id === formId).title}"` : 'Cleared ban appeal form.');
+  res.json({ success: true, message: formId ? 'Ban appeal form set!' : 'Ban appeal link removed from ban DMs.', payload: getPayload() });
+});
+
 // 22C. CREATE FORM (admin)
 app.post('/api/appeals/forms', (req, res) => {
   const { title, description } = req.body;
@@ -1746,6 +2125,8 @@ app.post('/api/moderation/create', async (req, res) => {
   if (!['ban', 'mute', 'warn', 'kick'].includes(type)) return res.status(400).json({ success: false, error: 'Invalid action type.' });
   if (!['discord', 'roblox'].includes(platform)) return res.status(400).json({ success: false, error: 'Invalid platform.' });
 
+  const actionId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
   try {
     let targetLabel = target;
 
@@ -1756,8 +2137,12 @@ app.post('/api/moderation/create', async (req, res) => {
       if (!member) return res.status(400).json({ success: false, error: 'Discord member not found.' });
       targetLabel = member.user.tag;
 
+      const caseAppealUrl = ['ban', 'mute', 'warn'].includes(type)
+        ? getCaseAppealUrl(actionId, `${req.protocol}://${req.get('host')}`)
+        : null;
+
       let dmSent = false;
-      const sendDm = async (actionName, details) => {
+      const sendDm = async (actionName, details, appealUrl) => {
         try {
           const embed = new EmbedBuilder()
             .setTitle(`🛡️ Apex Moderation: ${actionName}`)
@@ -1765,6 +2150,7 @@ app.post('/api/moderation/create', async (req, res) => {
             .addFields({ name: 'Details', value: details })
             .setColor('#ef4444')
             .setTimestamp();
+          if (appealUrl) embed.addFields({ name: 'Appeal This', value: appealUrl });
           await member.send({ embeds: [embed] });
           return true;
         } catch (e) {
@@ -1774,7 +2160,7 @@ app.post('/api/moderation/create', async (req, res) => {
 
       if (type === 'ban') {
         if (!member.bannable) return res.status(400).json({ success: false, error: 'Bot cannot ban this member (role hierarchy).' });
-        dmSent = await sendDm('BAN', `Reason: ${reason || 'No reason provided.'}`); // sent BEFORE the ban — can't DM after removal
+        dmSent = await sendDm('BAN', `Reason: ${reason || 'No reason provided.'}`, caseAppealUrl); // sent BEFORE the ban — can't DM after removal
         await member.ban({ reason });
       } else if (type === 'kick') {
         if (!member.kickable) return res.status(400).json({ success: false, error: 'Bot cannot kick this member (role hierarchy).' });
@@ -1783,12 +2169,12 @@ app.post('/api/moderation/create', async (req, res) => {
       } else if (type === 'mute') {
         if (!member.moderatable) return res.status(400).json({ success: false, error: 'Bot cannot timeout this member (role hierarchy).' });
         const ms = parseDurationToMs(duration) || (60 * 60 * 1000); // default 1h
-        dmSent = await sendDm('MUTE / TIMEOUT', `Duration: ${duration || '1 hour (default)'}\nReason: ${reason || 'No reason provided.'}`);
+        dmSent = await sendDm('MUTE / TIMEOUT', `Duration: ${duration || '1 hour (default)'}\nReason: ${reason || 'No reason provided.'}`, caseAppealUrl);
         await member.timeout(ms, reason);
       } else if (type === 'warn') {
         const current = (userWarnings.get(target) || 0) + 1;
         userWarnings.set(target, current);
-        dmSent = await sendDm('WARNING', `Reason: ${reason || 'No reason provided.'}`);
+        dmSent = await sendDm('WARNING', `Reason: ${reason || 'No reason provided.'}`, caseAppealUrl);
       }
 
       req._dmSent = dmSent; // stashed for the response message below
@@ -1801,7 +2187,7 @@ app.post('/api/moderation/create', async (req, res) => {
       // 'warn' on Roblox: no-op, log only.
     }
 
-    const record = addModerationAction({ type, platform, target, targetLabel, reason, duration: duration || null, evidence: evidence || null, issuedBy: 'Dashboard' });
+    const record = addModerationAction({ id: actionId, type, platform, target, targetLabel, reason, duration: duration || null, evidence: evidence || null, issuedBy: 'Dashboard' });
     addAuditLog(`MOD_${type.toUpperCase()}`, `${platform === 'discord' ? 'Discord' : 'Roblox'} ${type} issued to ${targetLabel} — ${reason || 'No reason'}`);
 
     const dmNote = platform === 'discord'
@@ -1839,11 +2225,356 @@ app.delete('/api/moderation/actions/:id', async (req, res) => {
     }
 
     action.status = 'revoked';
+    saveModerationActions();
     addAuditLog(`MOD_REVOKE`, `Revoked ${action.type} on ${action.targetLabel} (${action.platform})`);
     res.json({ success: true });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
+});
+
+// ===================================================================
+// CASE APPEAL ROUTES — one appeal per ban/mute/warn action.
+// ===================================================================
+
+// PUBLIC — fetch case details (for the /case-appeal/:id page)
+app.get('/api/case-appeal/:id', (req, res) => {
+  const action = moderationActions.find(a => a.id === req.params.id);
+  if (!action) return res.status(404).json({ success: false, error: 'This case does not exist.' });
+  if (!['ban', 'mute', 'warn'].includes(action.type)) return res.status(400).json({ success: false, error: 'This type of action cannot be appealed.' });
+
+  res.json({
+    success: true,
+    case: {
+      type: action.type,
+      targetLabel: action.targetLabel,
+      reason: action.reason,
+      timestamp: action.timestamp,
+      status: action.status,
+      appealStatus: action.appealStatus,
+      appealReason: action.appealReason,
+      appealSubmittedAt: action.appealSubmittedAt,
+      appealResolvedAt: action.appealResolvedAt
+    }
+  });
+});
+
+// PUBLIC — submit an appeal for this case (one shot only)
+app.post('/api/case-appeal/:id/submit', (req, res) => {
+  const action = moderationActions.find(a => a.id === req.params.id);
+  if (!action) return res.status(404).json({ success: false, error: 'This case does not exist.' });
+  if (!['ban', 'mute', 'warn'].includes(action.type)) return res.status(400).json({ success: false, error: 'This type of action cannot be appealed.' });
+  if (action.appealStatus !== 'none') return res.status(400).json({ success: false, error: 'An appeal has already been submitted for this case.' });
+
+  const { message } = req.body;
+  if (!message || !message.trim()) return res.status(400).json({ success: false, error: 'Please explain why you think this should be reviewed.' });
+
+  action.appealStatus = 'pending';
+  action.appealReason = message.trim();
+  action.appealSubmittedAt = Date.now();
+  saveModerationActions();
+  addAuditLog('APPEAL_CASE_SUBMITTED', `${action.targetLabel} appealed their ${action.type} (case ${action.id})`);
+
+  res.json({ success: true, message: 'Your appeal has been submitted for staff review.' });
+});
+
+// ADMIN — accept a case appeal: revokes the underlying action + DMs the user
+app.post('/api/moderation/actions/:id/appeal/accept', async (req, res) => {
+  const action = moderationActions.find(a => a.id === req.params.id);
+  if (!action) return res.status(404).json({ success: false, error: 'Case not found.' });
+  if (action.appealStatus !== 'pending') return res.status(400).json({ success: false, error: 'No pending appeal on this case.' });
+
+  try {
+    if (action.status === 'active' && action.platform === 'discord') {
+      const guild = client.guilds.cache.first();
+      if (guild) {
+        if (action.type === 'ban') {
+          await guild.members.unban(action.target).catch(() => {});
+        } else if (action.type === 'mute') {
+          const member = await guild.members.fetch(action.target).catch(() => null);
+          if (member) await member.timeout(null).catch(() => {});
+        }
+        // 'warn' has nothing to revoke on Discord's side — record-only.
+        action.status = 'revoked';
+      }
+    }
+
+    action.appealStatus = 'accepted';
+    action.appealResolvedAt = Date.now();
+    saveModerationActions();
+    addAuditLog('APPEAL_CASE_ACCEPTED', `Accepted appeal for ${action.targetLabel}'s ${action.type} (case ${action.id})`);
+
+    try {
+      const guild = client.guilds.cache.first();
+      const member = guild ? await guild.members.fetch(action.target).catch(() => null) : null;
+      const user = member ? member.user : await client.users.fetch(action.target).catch(() => null);
+      if (user) {
+        const embed = new EmbedBuilder()
+          .setTitle('✅ Appeal Accepted')
+          .setDescription(`Your appeal regarding your **${action.type}** has been accepted.`)
+          .setColor('#10b981')
+          .setTimestamp();
+        await user.send({ embeds: [embed] }).catch(() => {});
+      }
+    } catch (e) { /* DMs closed */ }
+
+    res.json({ success: true, message: 'Appeal accepted!' });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ADMIN — reject a case appeal: action stays in place, DMs the user
+app.post('/api/moderation/actions/:id/appeal/reject', async (req, res) => {
+  const action = moderationActions.find(a => a.id === req.params.id);
+  if (!action) return res.status(404).json({ success: false, error: 'Case not found.' });
+  if (action.appealStatus !== 'pending') return res.status(400).json({ success: false, error: 'No pending appeal on this case.' });
+
+  action.appealStatus = 'rejected';
+  action.appealResolvedAt = Date.now();
+  saveModerationActions();
+  addAuditLog('APPEAL_CASE_REJECTED', `Rejected appeal for ${action.targetLabel}'s ${action.type} (case ${action.id})`);
+
+  try {
+    const guild = client.guilds.cache.first();
+    const member = guild ? await guild.members.fetch(action.target).catch(() => null) : null;
+    const user = member ? member.user : await client.users.fetch(action.target).catch(() => null);
+    if (user) {
+      const embed = new EmbedBuilder()
+        .setTitle('❌ Appeal Rejected')
+        .setDescription(`Your appeal regarding your **${action.type}** was not accepted. This case cannot be appealed again.`)
+        .setColor('#ef4444')
+        .setTimestamp();
+      await user.send({ embeds: [embed] }).catch(() => {});
+    }
+  } catch (e) { /* DMs closed */ }
+
+  res.json({ success: true, message: 'Appeal rejected.' });
+});
+
+// ===================================================================
+// TICKET SYSTEM ROUTES
+// ===================================================================
+
+// LIST PANELS (admin)
+app.get('/api/tickets/panels', (req, res) => {
+  const panels = ticketPanels.map(p => ({
+    ...p,
+    openCount: tickets.filter(t => t.panelId === p.id && t.status === 'open').length
+  }));
+  res.json({ panels });
+});
+
+// CREATE PANEL (admin)
+app.post('/api/tickets/panels', (req, res) => {
+  const { title, description, buttonLabel, buttonEmoji, buttonStyle, channelId, supportRoleId, welcomeMessage } = req.body;
+  if (!title) return res.status(400).json({ success: false, error: 'A title is required.' });
+
+  const panel = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    title,
+    description: description || '',
+    buttonLabel: buttonLabel || 'Open Ticket',
+    buttonEmoji: buttonEmoji || '🎫',
+    buttonStyle: ['Primary', 'Secondary', 'Success', 'Danger'].includes(buttonStyle) ? buttonStyle : 'Primary',
+    channelId: channelId || null,
+    supportRoleId: supportRoleId || null,
+    welcomeMessage: welcomeMessage || '',
+    sentMessageId: null,
+    createdAt: Date.now()
+  };
+  ticketPanels.unshift(panel);
+  saveTickets();
+  addAuditLog('TICKET_PANEL_CREATE', `Created ticket panel "${title}"`);
+  res.json({ success: true, panel });
+});
+
+// DELETE PANEL (admin)
+app.delete('/api/tickets/panels/:id', (req, res) => {
+  const panel = ticketPanels.find(p => p.id === req.params.id);
+  if (!panel) return res.status(404).json({ success: false, error: 'Panel not found.' });
+  ticketPanels = ticketPanels.filter(p => p.id !== req.params.id);
+  saveTickets();
+  addAuditLog('TICKET_PANEL_DELETE', `Deleted ticket panel "${panel.title}"`);
+  res.json({ success: true });
+});
+
+// SEND PANEL — posts the embed + button to the configured channel
+app.post('/api/tickets/panels/:id/send', async (req, res) => {
+  const panel = ticketPanels.find(p => p.id === req.params.id);
+  if (!panel) return res.status(404).json({ success: false, error: 'Panel not found.' });
+  if (!panel.channelId) return res.status(400).json({ success: false, error: 'No channel set for this panel.' });
+
+  try {
+    const channel = await client.channels.fetch(panel.channelId).catch(() => null);
+    if (!channel) return res.status(400).json({ success: false, error: 'Channel not found.' });
+
+    const embed = new EmbedBuilder()
+      .setTitle(panel.title)
+      .setDescription(panel.description || 'Click the button below to open a ticket.')
+      .setColor('#3b82f6');
+
+    const styleMap = { Primary: ButtonStyle.Primary, Secondary: ButtonStyle.Secondary, Success: ButtonStyle.Success, Danger: ButtonStyle.Danger };
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`ticket_open_${panel.id}`)
+        .setLabel(panel.buttonLabel)
+        .setEmoji(panel.buttonEmoji || undefined)
+        .setStyle(styleMap[panel.buttonStyle] || ButtonStyle.Primary)
+    );
+
+    const sent = await channel.send({ embeds: [embed], components: [row] });
+    panel.sentMessageId = sent.id;
+    saveTickets();
+    addAuditLog('TICKET_PANEL_SENT', `Sent ticket panel "${panel.title}" to #${channel.name}`);
+    res.json({ success: true, message: `Panel sent to #${channel.name}!` });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// LIST TICKETS (admin)
+app.get('/api/tickets', (req, res) => {
+  res.json({ tickets });
+});
+
+// CLOSE TICKET FROM DASHBOARD (admin)
+app.post('/api/tickets/:id/close', async (req, res) => {
+  const ticket = tickets.find(t => t.id === req.params.id);
+  if (!ticket) return res.status(404).json({ success: false, error: 'Ticket not found.' });
+  if (ticket.status === 'closed') return res.status(400).json({ success: false, error: 'Already closed.' });
+
+  ticket.status = 'closed';
+  ticket.closedAt = Date.now();
+  ticket.closedBy = 'Dashboard';
+  saveTickets();
+  addAuditLog('TICKET_CLOSED', `Ticket closed from dashboard (opened by ${ticket.userTag})`);
+
+  try {
+    const channel = await client.channels.fetch(ticket.channelId).catch(() => null);
+    if (channel) {
+      await channel.send('🔒 This ticket was closed from the dashboard. Deleting in 5 seconds...').catch(() => {});
+      setTimeout(() => channel.delete().catch(() => {}), 5000);
+    }
+  } catch (e) { /* channel may already be gone */ }
+
+  res.json({ success: true, message: 'Ticket closed!' });
+});
+
+// ===================================================================
+// CHANNEL MANAGER ROUTES — mass edit channel names/permissions/deletion.
+// Frontend collects edits locally and sends them all in one batch via
+// the bulk-update route, applied here in a single pass.
+// ===================================================================
+
+// The permissions surfaced for editing — the ones actually relevant to
+// day-to-day server management, not the full 40+ Discord permission list.
+const MANAGED_PERMISSIONS = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'ManageMessages', 'Connect', 'Speak'];
+
+app.get('/api/channels/manage', async (req, res) => {
+  const guild = client.guilds.cache.first();
+  if (!guild) return res.status(400).json({ success: false, error: 'No guild connected.' });
+
+  try {
+    await guild.channels.fetch(); // ensure cache is fresh
+    const categoryList = guild.channels.cache
+      .filter(c => c.type === ChannelType.GuildCategory)
+      .map(c => ({ id: c.id, name: c.name, position: c.position }))
+      .sort((a, b) => a.position - b.position);
+    const categoryNames = {};
+    categoryList.forEach(c => { categoryNames[c.id] = c.name; });
+
+    const channels = guild.channels.cache
+      .filter(c => c.type !== ChannelType.GuildCategory)
+      .map(c => {
+        const overwrites = c.permissionOverwrites.cache
+          .filter(ow => ow.type === 0) // role overwrites only, not member-specific
+          .map(ow => {
+            const perms = {};
+            MANAGED_PERMISSIONS.forEach(p => {
+              if (ow.allow.has(PermissionFlagsBits[p])) perms[p] = 'allow';
+              else if (ow.deny.has(PermissionFlagsBits[p])) perms[p] = 'deny';
+              else perms[p] = 'neutral';
+            });
+            const role = guild.roles.cache.get(ow.id);
+            return { roleId: ow.id, roleName: role ? role.name : 'Unknown Role', perms };
+          });
+
+        return {
+          id: c.id,
+          name: c.name,
+          type: c.type === ChannelType.GuildVoice ? 'voice' : c.type === ChannelType.GuildAnnouncement ? 'announcement' : 'text',
+          parentId: c.parentId || null,
+          parentName: c.parentId ? (categoryNames[c.parentId] || null) : null,
+          position: c.position,
+          overwrites
+        };
+      })
+      .sort((a, b) => a.position - b.position);
+
+    const roles = guild.roles.cache
+      .filter(r => r.id !== guild.id) // exclude @everyone from the "add override" picker; it's handled separately if needed
+      .map(r => ({ id: r.id, name: r.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    res.json({ success: true, channels, roles, categories: categoryList, managedPermissions: MANAGED_PERMISSIONS });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/channels/bulk-update', async (req, res) => {
+  const guild = client.guilds.cache.first();
+  if (!guild) return res.status(400).json({ success: false, error: 'No guild connected.' });
+
+  const { renames = [], permissionUpdates = [], deletions = [] } = req.body;
+  const results = { renamed: 0, permissionsUpdated: 0, deleted: 0, errors: [] };
+
+  // Renames first, then permission changes, then deletions last (so a
+  // channel being both renamed and having perms changed doesn't get
+  // skipped by an early delete of something else).
+  for (const { channelId, newName } of renames) {
+    try {
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel) { results.errors.push(`Channel ${channelId} not found for rename.`); continue; }
+      await channel.setName(newName);
+      results.renamed++;
+    } catch (err) {
+      results.errors.push(`Rename failed for ${channelId}: ${err.message}`);
+    }
+  }
+
+  for (const { channelId, roleId, perms } of permissionUpdates) {
+    try {
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel) { results.errors.push(`Channel ${channelId} not found for permission update.`); continue; }
+
+      const overwriteObj = {};
+      for (const [perm, value] of Object.entries(perms)) {
+        if (!MANAGED_PERMISSIONS.includes(perm)) continue;
+        overwriteObj[perm] = value === 'allow' ? true : value === 'deny' ? false : null;
+      }
+      await channel.permissionOverwrites.edit(roleId, overwriteObj);
+      results.permissionsUpdated++;
+    } catch (err) {
+      results.errors.push(`Permission update failed for ${channelId}/${roleId}: ${err.message}`);
+    }
+  }
+
+  for (const channelId of deletions) {
+    try {
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel) { results.errors.push(`Channel ${channelId} not found for deletion.`); continue; }
+      await channel.delete();
+      results.deleted++;
+    } catch (err) {
+      results.errors.push(`Delete failed for ${channelId}: ${err.message}`);
+    }
+  }
+
+  addAuditLog('CHANNEL_BULK_UPDATE', `Bulk channel update: ${results.renamed} renamed, ${results.permissionsUpdated} permission set(s) updated, ${results.deleted} deleted${results.errors.length ? `, ${results.errors.length} error(s)` : ''}`);
+
+  res.json({ success: true, results });
 });
 
 const PORT = process.env.PORT || 3000;
