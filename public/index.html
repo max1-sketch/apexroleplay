@@ -693,7 +693,7 @@
           <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
             @mention the bot anywhere in the server with a question and it answers using Claude. Needs <code>ANTHROPIC_API_KEY</code> set in your environment variables — without it, the bot will politely say so instead of silently ignoring you.
           </div>
-          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="ai_enabled"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="ai_enabled" onchange="saveAiChatSettings()"><span class="slider"></span></label></div>
           <div class="input-group"><label>System Prompt (bot's personality/instructions)</label><textarea id="ai_systemPrompt" rows="3"></textarea></div>
           <button class="action-btn" onclick="saveAiChatSettings()">Save</button>
         </div>
@@ -703,7 +703,7 @@
           <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
             Members count up together, one number per message — same person can't count twice in a row. Correct = ✅, wrong = ❌ and it resets to 0.
           </div>
-          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="cnt_enabled"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="cnt_enabled" onchange="saveCountingSettings()"><span class="slider"></span></label></div>
           <div class="input-group"><label>Counting Channel</label><select id="cnt_channelSelect"></select></div>
           <div style="font-size:0.85rem; margin-bottom:1rem;">Current count: <strong id="cnt_currentDisplay">0</strong></div>
           <div style="display:flex; gap:0.6rem;">
@@ -901,7 +901,7 @@
           <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
             Whenever this specific user sends any message in any channel, the bot replies with your chosen GIF. Toggle it on/off from here or via <code>/gifresponder enable|disable</code> in Discord.
           </div>
-          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="gr_enabled"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="gr_enabled" onchange="saveGifResponder()"><span class="slider"></span></label></div>
           <div class="input-group"><label>Target Discord User ID</label><input type="text" id="gr_targetUserId" placeholder="123456789012345678"></div>
           <div class="input-group"><label>GIF URL</label><input type="text" id="gr_gifUrl" placeholder="https://tenor.com/view/... or a direct .gif link"></div>
           <button class="action-btn" onclick="saveGifResponder()">Save</button>
@@ -1120,7 +1120,7 @@
           <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
             Log message edits/deletes, member joins/leaves/bans, and role/channel changes to a Discord channel.
           </div>
-          <div class="toggle-row"><span>Enable Logging</span><label class="switch"><input type="checkbox" id="log_enabled"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Enable Logging</span><label class="switch"><input type="checkbox" id="log_enabled" onchange="saveLoggingSettings()"><span class="slider"></span></label></div>
           <div class="input-group"><label>Log Channel</label><select id="log_channelSelect"></select></div>
           <button class="action-btn" onclick="saveLoggingSettings()">Save</button>
         </div>
@@ -1148,7 +1148,7 @@
           <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
             Placeholders: <code>{user}</code> (mention), <code>{username}</code>, <code>{server}</code>, <code>{membercount}</code>
           </div>
-          <div class="toggle-row"><span>Enable Welcome/Goodbye</span><label class="switch"><input type="checkbox" id="wc_enabled"><span class="slider"></span></label></div>
+          <div class="toggle-row"><span>Enable Welcome/Goodbye</span><label class="switch"><input type="checkbox" id="wc_enabled" onchange="saveWelcomeSettings()"><span class="slider"></span></label></div>
           <div class="input-group"><label>Channel</label><select id="wc_channelSelect"></select></div>
           <div class="input-group"><label>Autorole (given to new members)</label><select id="wc_autoRoleSelect"><option value="">-- None --</option></select></div>
           <div class="input-group"><label>Join Message</label><textarea id="wc_joinMessage" rows="2" placeholder="Welcome {user} to {server}!"></textarea></div>

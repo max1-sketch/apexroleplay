@@ -845,6 +845,7 @@ function addAuditLog(action, details) {
 
 function normalizeText(text) {
   return text
+    .normalize('NFKD') // decomposes "fancy font" Unicode (𝕳𝖆𝖈𝖐, ｈａｃｋ, Ⓗⓐⓒⓚ, etc.) back to plain Latin letters
     .toLowerCase()
     .replace(/@/g, 'a')
     .replace(/\$/g, 's')
@@ -857,15 +858,28 @@ function normalizeText(text) {
     .replace(/[^a-z0-9\s]/g, '');
 }
 
+// Also strips whitespace entirely — catches the classic filter-evasion trick
+// of spacing out letters ("h a c k") or separating them with punctuation
+// that normalizeText already strips ("h.a.c.k" -> "h a c k" -> "hack" here).
+// Multi-word blocklist phrases get the same treatment on both sides, so
+// "kill yourself" still matches "k i l l y o u r s e l f" too.
+function normalizeTextTight(text) {
+  return normalizeText(text).replace(/\s+/g, '');
+}
+
 function inspectMessage(content) {
   const clean = normalizeText(content);
+  const tight = normalizeTextTight(content);
 
   if (botState.autoMod.blockProfanity) {
     for (const word of HARDCODED_PROFANITY) {
-      if (clean.includes(word)) return { violated: true, reason: `Severe Hardcoded Filter` };
+      const wordTight = word.replace(/\s+/g, '');
+      if (clean.includes(word) || tight.includes(wordTight)) return { violated: true, reason: `Severe Hardcoded Filter` };
     }
     for (const word of botState.autoMod.customBadWords) {
-      if (clean.includes(normalizeText(word))) return { violated: true, reason: `Blacklisted Word: "${word}"` };
+      const normWord = normalizeText(word);
+      const normWordTight = normWord.replace(/\s+/g, '');
+      if (clean.includes(normWord) || tight.includes(normWordTight)) return { violated: true, reason: `Blacklisted Word: "${word}"` };
     }
   }
 
@@ -1106,7 +1120,7 @@ client.on('interactionCreate', async (interaction) => {
     getAllBalances: () => economyBalances,
     getShields, addShields, useShieldCharge,
     submitLoaRequest, getBanAppealUrl, saveBotState,
-    addModerationAction, getCaseAppealUrl
+    addModerationAction, getCaseAppealUrl, inspectMessage
   };
 
   try {
@@ -1194,6 +1208,21 @@ client.on('messageDelete', async (message) => {
 
 client.on('messageUpdate', async (oldMessage, newMessage) => {
   if (!newMessage.guild) return;
+
+  // Discord can deliver a "partial" message here — content not included —
+  // if the message wasn't already sitting in the bot's cache. Without
+  // fetching the real thing first, newMessage.content can be missing or
+  // stale, which would silently defeat both logging AND the AutoMod
+  // re-check below.
+  if (newMessage.partial) {
+    try {
+      newMessage = await newMessage.fetch();
+    } catch (err) {
+      console.error('[MESSAGE UPDATE] Could not fetch partial message:', err.message);
+      return;
+    }
+  }
+
   if (newMessage.author?.bot && !newMessage.webhookId) return; // same real-bot-vs-webhook distinction as messageCreate
   if (oldMessage.content === newMessage.content) return; // ignore embed-only updates, pins, etc.
 

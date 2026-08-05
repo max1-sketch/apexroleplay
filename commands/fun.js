@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 
 const EIGHTBALL_RESPONSES = [
   'It is certain.', 'Without a doubt.', 'Yes, definitely.', 'You may rely on it.',
@@ -24,8 +24,12 @@ module.exports = [
       .setName('8ball')
       .setDescription('Ask the magic 8ball a question')
       .addStringOption(o => o.setName('question').setDescription('Your question').setRequired(true)),
-    async execute(interaction) {
+    async execute(interaction, ctx) {
       const question = interaction.options.getString('question');
+      const result = ctx.inspectMessage(question);
+      if (result.violated) {
+        return interaction.reply({ content: `❌ That question would violate AutoMod (${result.reason}).`, ephemeral: true });
+      }
       const answer = EIGHTBALL_RESPONSES[Math.floor(Math.random() * EIGHTBALL_RESPONSES.length)];
       const embed = new EmbedBuilder().setTitle('🎱 Magic 8-Ball').addFields(
         { name: 'Question', value: question },
@@ -133,9 +137,20 @@ module.exports = [
     data: new SlashCommandBuilder()
       .setName('say')
       .setDescription('Make bot repeat message')
-      .addStringOption(o => o.setName('message').setDescription('Message text').setRequired(true)),
-    async execute(interaction) {
+      .addStringOption(o => o.setName('message').setDescription('Message text').setRequired(true))
+      .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+    async execute(interaction, ctx) {
       const message = interaction.options.getString('message');
+
+      // The bot posting this is never scanned by the normal AutoMod message
+      // check (bot-authored messages are skipped) — so without checking it
+      // here, /say would be a wide-open way to post anything, filter-free.
+      const result = ctx.inspectMessage(message);
+      if (result.violated) {
+        ctx.addAuditLog('SAY_BLOCKED', `${interaction.user.tag} tried to /say something AutoMod would have blocked (${result.reason})`);
+        return interaction.reply({ content: `❌ That message would violate AutoMod (${result.reason}) — not sending it.`, ephemeral: true });
+      }
+
       await interaction.reply({ content: '✅ Sent.', ephemeral: true });
       await interaction.channel.send(message);
     }
@@ -145,8 +160,12 @@ module.exports = [
       .setName('rate')
       .setDescription('Rate something out of 10')
       .addStringOption(o => o.setName('thing').setDescription('Thing to rate').setRequired(true)),
-    async execute(interaction) {
+    async execute(interaction, ctx) {
       const thing = interaction.options.getString('thing');
+      const result = ctx.inspectMessage(thing);
+      if (result.violated) {
+        return interaction.reply({ content: `❌ That would violate AutoMod (${result.reason}).`, ephemeral: true });
+      }
       const rating = Math.floor(Math.random() * 11);
       await interaction.reply(`I'd rate **${thing}** a **${rating}/10**.`);
     }
@@ -201,8 +220,12 @@ module.exports = [
       .setName('poll')
       .setDescription('Create a quick yes/no poll')
       .addStringOption(o => o.setName('topic').setDescription('Poll Topic').setRequired(true)),
-    async execute(interaction) {
+    async execute(interaction, ctx) {
       const topic = interaction.options.getString('topic');
+      const result = ctx.inspectMessage(topic);
+      if (result.violated) {
+        return interaction.reply({ content: `❌ That poll topic would violate AutoMod (${result.reason}).`, ephemeral: true });
+      }
       const embed = new EmbedBuilder().setTitle('📊 Poll').setDescription(topic).setColor('#6366f1').setFooter({ text: `Started by ${interaction.user.tag}` });
       await interaction.reply({ embeds: [embed] });
       const msg = await interaction.fetchReply();

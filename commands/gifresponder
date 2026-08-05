@@ -21,6 +21,7 @@ module.exports = [
       }
 
       gr.enabled = sub === 'enable';
+      ctx.saveBotState();
       ctx.addAuditLog('GIF_RESPONDER_TOGGLE', `${interaction.user.tag} turned the GIF responder ${gr.enabled ? 'ON' : 'OFF'}`);
       await interaction.reply({ content: `✅ GIF Responder turned **${gr.enabled ? 'ON' : 'OFF'}**.`, ephemeral: true });
     }
