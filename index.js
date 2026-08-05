@@ -162,6 +162,10 @@ let botState = {
   },
   appeals: {
     banAppealFormId: null // which published appeal form (from appealForms) gets linked in ban DMs
+  },
+  aiChat: {
+    enabled: true,
+    systemPrompt: 'You are Apex, a helpful assistant for a Discord community. Answer questions concisely and accurately. Keep replies under 300 words unless more detail is clearly needed.'
   }
 };
 
@@ -524,6 +528,52 @@ async function summarizeLoaReason(reason) {
   } catch (err) {
     console.error('[LOA AI] Summarization failed:', err.message);
     return null;
+  }
+}
+
+// Answers a question asked by @mentioning the bot in a server. Same
+// optional ANTHROPIC_API_KEY setup as the LOA summarizer above — if no key
+// is set, replies with a clear note instead of silently doing nothing.
+async function handleAiChatMention(message, question) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    message.reply("I don't have AI chat set up yet — ask a staff member to add an `ANTHROPIC_API_KEY` in the bot's environment variables to enable this.").catch(() => {});
+    return;
+  }
+
+  try {
+    await message.channel.sendTyping().catch(() => {});
+
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-20241022',
+        max_tokens: 500,
+        system: botState.aiChat.systemPrompt,
+        messages: [{ role: 'user', content: question }]
+      })
+    });
+
+    if (!response.ok) {
+      console.error('[AI CHAT] Anthropic API returned', response.status);
+      return message.reply("Sorry, I couldn't get an answer right now — something went wrong on my end.").catch(() => {});
+    }
+
+    const data = await response.json();
+    const text = data.content && data.content[0] && data.content[0].text;
+    if (text) {
+      await message.reply(text.slice(0, 1900)).catch(() => {}); // Discord's 2000-char message cap
+    } else {
+      await message.reply("I didn't get a usable answer back — try rephrasing the question.").catch(() => {});
+    }
+  } catch (err) {
+    console.error('[AI CHAT] Failed:', err.message);
+    message.reply('Sorry, something went wrong answering that.').catch(() => {});
   }
 }
 
@@ -1264,7 +1314,13 @@ client.on('channelDelete', async (channel) => {
 });
 
 client.on('messageCreate', async (message) => {
-  if (message.author.bot || !message.guild) return;
+  if (!message.guild) return;
+  // Skip genuine bot accounts, but NOT webhook messages — a webhook's
+  // author also has `bot: true`, so without this distinction, anyone with
+  // Manage Webhooks permission could post literally anything through a
+  // webhook and it would be completely invisible to AutoMod. Webhook
+  // content is still human-controlled and needs to be scanned.
+  if (message.author.bot && !message.webhookId) return;
 
   try {
 
@@ -1289,6 +1345,15 @@ client.on('messageCreate', async (message) => {
     if (pingedProtected && !authorBypassed) {
       const line = ROAST_LINES[Math.floor(Math.random() * ROAST_LINES.length)];
       message.channel.send(`🚨 <@${message.author.id}> ${line}`).catch(err => console.error('[ANTI-PING] Failed to send roast:', err.message));
+    }
+  }
+
+  // AI Chat — @mention the bot with a question and it answers, via
+  // ANTHROPIC_API_KEY if one's configured (see Settings tab).
+  if (botState.aiChat.enabled && !message.mentions.everyone && client.user && message.mentions.has(client.user.id)) {
+    const question = message.content.replace(/<@!?\d+>/g, '').trim();
+    if (question) {
+      handleAiChatMention(message, question).catch(err => console.error('[AI CHAT] Unhandled error:', err.message));
     }
   }
 
@@ -1338,27 +1403,46 @@ client.on('messageCreate', async (message) => {
         userWarnings.set(message.author.id, 0);
         const timeoutMs = botState.autoMod.timeoutHours * 60 * 60 * 1000;
 
-        try {
-          const embed = new EmbedBuilder()
-            .setTitle('🛡️ AutoMod Enforcement Notice')
-            .setDescription(`You were automatically timed out in **${message.guild.name}**.`)
-            .addFields(
-              { name: 'Reason', value: result.reason },
-              { name: 'Duration', value: `${botState.autoMod.timeoutHours} Hours` }
-            )
-            .setColor('#ef4444')
-            .setTimestamp();
-          await message.author.send({ embeds: [embed] });
-        } catch (e) {
-          console.log(`Failed to DM user ${message.author.tag}`);
-        }
+        if (message.webhookId) {
+          // No member behind a webhook to time out — deleting the webhook
+          // itself is the equivalent escalation, and it stops it being
+          // reused to keep bypassing AutoMod after this point.
+          try {
+            const webhooks = await message.channel.fetchWebhooks();
+            const webhook = webhooks.get(message.webhookId);
+            if (webhook) {
+              await webhook.delete(`AutoMod: exceeded warning limit (${result.reason})`);
+              message.channel.send(`⛔ A webhook (**${message.author.tag}**) exceeded the warning limit and has been deleted.`);
+              addAuditLog('WEBHOOK_DELETED', `AutoMod deleted webhook "${message.author.tag}" in #${message.channel.name} after exceeding warnings — ${result.reason}`);
+            } else {
+              console.error('[AUTOMOD] Could not find the offending webhook to delete (already removed?).');
+            }
+          } catch (err) {
+            console.error('[AUTOMOD] Failed to delete abusive webhook:', err.message);
+          }
+        } else {
+          try {
+            const embed = new EmbedBuilder()
+              .setTitle('🛡️ AutoMod Enforcement Notice')
+              .setDescription(`You were automatically timed out in **${message.guild.name}**.`)
+              .addFields(
+                { name: 'Reason', value: result.reason },
+                { name: 'Duration', value: `${botState.autoMod.timeoutHours} Hours` }
+              )
+              .setColor('#ef4444')
+              .setTimestamp();
+            await message.author.send({ embeds: [embed] });
+          } catch (e) {
+            console.log(`Failed to DM user ${message.author.tag}`);
+          }
 
-        if (message.member && message.member.moderatable) {
-          await message.member.timeout(timeoutMs, `AutoMod Limit Reached: ${result.reason}`);
-          if (isRoastTarget) {
-            message.channel.send(`⛔ **${message.author.tag}** just got timed out for ${botState.autoMod.timeoutHours}h. ${roastLine}`);
-          } else {
-            message.channel.send(`⛔ **${message.author.tag}** was timed out for ${botState.autoMod.timeoutHours}h (Exceeded warning limit).`);
+          if (message.member && message.member.moderatable) {
+            await message.member.timeout(timeoutMs, `AutoMod Limit Reached: ${result.reason}`);
+            if (isRoastTarget) {
+              message.channel.send(`⛔ **${message.author.tag}** just got timed out for ${botState.autoMod.timeoutHours}h. ${roastLine}`);
+            } else {
+              message.channel.send(`⛔ **${message.author.tag}** was timed out for ${botState.autoMod.timeoutHours}h (Exceeded warning limit).`);
+            }
           }
         }
       } else if (isRoastTarget) {
@@ -1473,6 +1557,15 @@ app.post('/api/logging/update', (req, res) => {
   saveBotState();
   addAuditLog('LOGGING_CONFIG', 'Updated Logging settings.');
   res.json({ success: true, message: 'Logging settings saved!', payload: getPayload() });
+});
+
+app.post('/api/aichat/update', (req, res) => {
+  const { enabled, systemPrompt } = req.body;
+  if (enabled !== undefined) botState.aiChat.enabled = !!enabled;
+  if (systemPrompt !== undefined && systemPrompt.trim()) botState.aiChat.systemPrompt = systemPrompt.trim();
+  saveBotState();
+  addAuditLog('AICHAT_CONFIG', 'Updated AI Chat settings.');
+  res.json({ success: true, message: 'AI Chat settings saved!', payload: getPayload() });
 });
 
 // 3E. UPDATE WELCOME/GOODBYE CONFIG

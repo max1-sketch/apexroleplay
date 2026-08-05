@@ -687,6 +687,16 @@
           <div class="input-group" id="streamGroup" style="display:none;"><label>Twitch / Stream URL</label><input type="text" id="streamUrlInput"></div>
           <button class="action-btn" onclick="savePresence()">Apply Status</button>
         </div>
+
+        <div class="card">
+          <h2>🤖 AI Chat</h2>
+          <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+            @mention the bot anywhere in the server with a question and it answers using Claude. Needs <code>ANTHROPIC_API_KEY</code> set in your environment variables — without it, the bot will politely say so instead of silently ignoring you.
+          </div>
+          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="ai_enabled"><span class="slider"></span></label></div>
+          <div class="input-group"><label>System Prompt (bot's personality/instructions)</label><textarea id="ai_systemPrompt" rows="3"></textarea></div>
+          <button class="action-btn" onclick="saveAiChatSettings()">Save</button>
+        </div>
       </div>
     </div>
 
@@ -1687,6 +1697,14 @@
           if (wc.autoRoleId) wcRoleSelect.value = wc.autoRoleId;
         }
       } catch (e) { console.error('[Apex] Welcome render failed:', e); }
+
+      try {
+        const ai = data.botState.aiChat;
+        if (ai) {
+          document.getElementById('ai_enabled').checked = ai.enabled;
+          document.getElementById('ai_systemPrompt').value = ai.systemPrompt;
+        }
+      } catch (e) { console.error('[Apex] AI Chat render failed:', e); }
 
       try {
         if (data.auditLogs && data.auditLogs.length > 0) {
@@ -2836,6 +2854,24 @@
           joinMessage: document.getElementById('wc_joinMessage').value,
           leaveEnabled: document.getElementById('wc_leaveEnabled').checked,
           leaveMessage: document.getElementById('wc_leaveMessage').value
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        renderDashboard(data.payload);
+        showToast(data.message, 'success');
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function saveAiChatSettings() {
+      const res = await fetch('/api/aichat/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('ai_enabled').checked,
+          systemPrompt: document.getElementById('ai_systemPrompt').value
         })
       });
       const data = await res.json();
