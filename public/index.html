@@ -697,6 +697,20 @@
           <div class="input-group"><label>System Prompt (bot's personality/instructions)</label><textarea id="ai_systemPrompt" rows="3"></textarea></div>
           <button class="action-btn" onclick="saveAiChatSettings()">Save</button>
         </div>
+
+        <div class="card">
+          <h2>🔢 Counting Channel</h2>
+          <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+            Members count up together, one number per message — same person can't count twice in a row. Correct = ✅, wrong = ❌ and it resets to 0.
+          </div>
+          <div class="toggle-row"><span>Enabled</span><label class="switch"><input type="checkbox" id="cnt_enabled"><span class="slider"></span></label></div>
+          <div class="input-group"><label>Counting Channel</label><select id="cnt_channelSelect"></select></div>
+          <div style="font-size:0.85rem; margin-bottom:1rem;">Current count: <strong id="cnt_currentDisplay">0</strong></div>
+          <div style="display:flex; gap:0.6rem;">
+            <button class="action-btn" onclick="saveCountingSettings()">Save</button>
+            <button class="revoke-btn" style="width:auto;" onclick="resetCounting()">Reset to 0</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1705,6 +1719,21 @@
           document.getElementById('ai_systemPrompt').value = ai.systemPrompt;
         }
       } catch (e) { console.error('[Apex] AI Chat render failed:', e); }
+
+      try {
+        const cnt = data.botState.counting;
+        if (cnt) {
+          document.getElementById('cnt_enabled').checked = cnt.enabled;
+          document.getElementById('cnt_currentDisplay').innerText = cnt.currentCount;
+
+          const cntChannelSelect = document.getElementById('cnt_channelSelect');
+          cntChannelSelect.innerHTML = '<option value="">-- Select a channel --</option>';
+          (data.channelsList || []).forEach(c => {
+            cntChannelSelect.innerHTML += `<option value="${c.id}">#${c.name}</option>`;
+          });
+          if (cnt.channelId) cntChannelSelect.value = cnt.channelId;
+        }
+      } catch (e) { console.error('[Apex] Counting render failed:', e); }
 
       try {
         if (data.auditLogs && data.auditLogs.length > 0) {
@@ -2874,6 +2903,35 @@
           systemPrompt: document.getElementById('ai_systemPrompt').value
         })
       });
+      const data = await res.json();
+      if (data.success) {
+        renderDashboard(data.payload);
+        showToast(data.message, 'success');
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function saveCountingSettings() {
+      const res = await fetch('/api/counting/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('cnt_enabled').checked,
+          channelId: document.getElementById('cnt_channelSelect').value
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        renderDashboard(data.payload);
+        showToast(data.message, 'success');
+      } else {
+        showToast(data.error, 'error');
+      }
+    }
+
+    async function resetCounting() {
+      const res = await fetch('/api/counting/reset', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         renderDashboard(data.payload);

@@ -166,6 +166,12 @@ let botState = {
   aiChat: {
     enabled: true,
     systemPrompt: 'You are Apex, a helpful assistant for a Discord community. Answer questions concisely and accurately. Keep replies under 300 words unless more detail is clearly needed.'
+  },
+  counting: {
+    enabled: true,
+    channelId: '1489813819046887484',
+    currentCount: 0,
+    lastUserId: null
   }
 };
 
@@ -1187,8 +1193,10 @@ client.on('messageDelete', async (message) => {
 });
 
 client.on('messageUpdate', async (oldMessage, newMessage) => {
-  if (!newMessage.guild || newMessage.author?.bot) return;
+  if (!newMessage.guild) return;
+  if (newMessage.author?.bot && !newMessage.webhookId) return; // same real-bot-vs-webhook distinction as messageCreate
   if (oldMessage.content === newMessage.content) return; // ignore embed-only updates, pins, etc.
+
   const embed = new EmbedBuilder()
     .setTitle('✏️ Message Edited')
     .addFields(
@@ -1200,6 +1208,24 @@ client.on('messageUpdate', async (oldMessage, newMessage) => {
     .setColor('#fbbf24')
     .setTimestamp();
   await sendLogEvent('messageEdit', embed);
+
+  // Close the "post something clean, then edit it into a violation" gap —
+  // AutoMod needs to re-check the new content, not just the original post.
+  try {
+    const isExempt = !botState.autoMod.enabled
+      || botState.isMaintenanceMode
+      || botState.autoMod.bypassChannels.includes(newMessage.channel.id)
+      || (newMessage.member && newMessage.member.roles.cache.some(r => botState.autoMod.bypassRoles.includes(r.id)));
+
+    if (!isExempt) {
+      const result = inspectMessage(newMessage.content || '');
+      if (result.violated) {
+        await enforceAutomodViolation(newMessage, result);
+      }
+    }
+  } catch (err) {
+    console.error('[AUTOMOD ERROR] Failed to re-check edited message:', err.message);
+  }
 });
 
 function fillWelcomePlaceholders(template, member) {
@@ -1348,6 +1374,37 @@ client.on('messageCreate', async (message) => {
     }
   }
 
+  // Counting Channel — members count up together, one number per message.
+  // Correct + different user than last time = ✅ and count goes up.
+  // Wrong number, non-numeric, or the same user counting twice in a row =
+  // ❌ and the count resets to 0.
+  if (botState.counting.enabled && message.channel.id === botState.counting.channelId) {
+    const trimmed = message.content.trim();
+    const parsed = Number(trimmed);
+    const isValidNumber = trimmed !== '' && Number.isInteger(parsed);
+    const expected = botState.counting.currentCount + 1;
+    const sameUserTwice = botState.counting.lastUserId === message.author.id;
+
+    if (isValidNumber && parsed === expected && !sameUserTwice) {
+      message.react('✅').catch(() => {});
+      botState.counting.currentCount = parsed;
+      botState.counting.lastUserId = message.author.id;
+      saveBotState();
+    } else {
+      message.react('❌').catch(() => {});
+      const brokeAt = botState.counting.currentCount;
+      botState.counting.currentCount = 0;
+      botState.counting.lastUserId = null;
+      saveBotState();
+
+      let reason = 'wrong number';
+      if (sameUserTwice && isValidNumber && parsed === expected) reason = "you can't count twice in a row";
+      else if (!isValidNumber) reason = 'that\'s not a number';
+
+      message.channel.send(`❌ **${message.author.tag}** broke the count at **${brokeAt}** (${reason}). Starting back at **1**.`).catch(() => {});
+    }
+  }
+
   // AI Chat — @mention the bot with a question and it answers, via
   // ANTHROPIC_API_KEY if one's configured (see Settings tab).
   if (botState.aiChat.enabled && !message.mentions.everyone && client.user && message.mentions.has(client.user.id)) {
@@ -1387,78 +1444,91 @@ client.on('messageCreate', async (message) => {
 
   const result = precheck;
   if (result.violated) {
-    try {
-      await message.delete();
-      io.emit('discordMessageDeleted', { id: message.id, reason: result.reason });
-
-      const currentStrikes = (userWarnings.get(message.author.id) || 0) + 1;
-      userWarnings.set(message.author.id, currentStrikes);
-
-      addAuditLog('AUTOMOD_VIOLATION', `Deleted message from ${message.author.tag} (${result.reason})`);
-
-      const isRoastTarget = (botState.autoMod.roastTargets || []).includes(message.author.id);
-      const roastLine = isRoastTarget ? ROAST_LINES[Math.floor(Math.random() * ROAST_LINES.length)] : null;
-
-      if (currentStrikes >= botState.autoMod.maxWarnings) {
-        userWarnings.set(message.author.id, 0);
-        const timeoutMs = botState.autoMod.timeoutHours * 60 * 60 * 1000;
-
-        if (message.webhookId) {
-          // No member behind a webhook to time out — deleting the webhook
-          // itself is the equivalent escalation, and it stops it being
-          // reused to keep bypassing AutoMod after this point.
-          try {
-            const webhooks = await message.channel.fetchWebhooks();
-            const webhook = webhooks.get(message.webhookId);
-            if (webhook) {
-              await webhook.delete(`AutoMod: exceeded warning limit (${result.reason})`);
-              message.channel.send(`⛔ A webhook (**${message.author.tag}**) exceeded the warning limit and has been deleted.`);
-              addAuditLog('WEBHOOK_DELETED', `AutoMod deleted webhook "${message.author.tag}" in #${message.channel.name} after exceeding warnings — ${result.reason}`);
-            } else {
-              console.error('[AUTOMOD] Could not find the offending webhook to delete (already removed?).');
-            }
-          } catch (err) {
-            console.error('[AUTOMOD] Failed to delete abusive webhook:', err.message);
-          }
-        } else {
-          try {
-            const embed = new EmbedBuilder()
-              .setTitle('🛡️ AutoMod Enforcement Notice')
-              .setDescription(`You were automatically timed out in **${message.guild.name}**.`)
-              .addFields(
-                { name: 'Reason', value: result.reason },
-                { name: 'Duration', value: `${botState.autoMod.timeoutHours} Hours` }
-              )
-              .setColor('#ef4444')
-              .setTimestamp();
-            await message.author.send({ embeds: [embed] });
-          } catch (e) {
-            console.log(`Failed to DM user ${message.author.tag}`);
-          }
-
-          if (message.member && message.member.moderatable) {
-            await message.member.timeout(timeoutMs, `AutoMod Limit Reached: ${result.reason}`);
-            if (isRoastTarget) {
-              message.channel.send(`⛔ **${message.author.tag}** just got timed out for ${botState.autoMod.timeoutHours}h. ${roastLine}`);
-            } else {
-              message.channel.send(`⛔ **${message.author.tag}** was timed out for ${botState.autoMod.timeoutHours}h (Exceeded warning limit).`);
-            }
-          }
-        }
-      } else if (isRoastTarget) {
-        message.channel.send(`🔥 **${message.author.tag}** — ${roastLine}\n*(Strike ${currentStrikes}/${botState.autoMod.maxWarnings} — Reason: ${result.reason})*`)
-          .then(m => setTimeout(() => m.delete().catch(() => {}), 15000));
-      } else {
-        message.channel.send(`⚠️ **${message.author.tag}**, message removed! Reason: *${result.reason}* [Strike ${currentStrikes}/${botState.autoMod.maxWarnings}]`).then(m => setTimeout(() => m.delete().catch(() => {}), 5000));
-      }
-    } catch (err) {
-      console.error('[AUTOMOD ERROR]', err.message);
-    }
+    await enforceAutomodViolation(message, result);
   }
   } catch (err) {
     console.error('[MESSAGE HANDLER ERROR] Something in messageCreate threw unexpectedly — message processing continues for future messages:', err);
   }
 });
+
+// Deletes the message and applies strikes/roast/timeout/webhook-deletion —
+// shared by both new messages AND edited messages, since a message edited
+// into a violation is exactly as much of a violation as one posted that way
+// to begin with.
+async function enforceAutomodViolation(message, result) {
+  try {
+    await message.delete();
+    io.emit('discordMessageDeleted', { id: message.id, reason: result.reason });
+
+    const currentStrikes = (userWarnings.get(message.author.id) || 0) + 1;
+    userWarnings.set(message.author.id, currentStrikes);
+
+    addAuditLog('AUTOMOD_VIOLATION', `Deleted message from ${message.author.tag} (${result.reason})`);
+
+    const isRoastTarget = (botState.autoMod.roastTargets || []).includes(message.author.id);
+    const roastLine = isRoastTarget ? ROAST_LINES[Math.floor(Math.random() * ROAST_LINES.length)] : null;
+
+    if (currentStrikes >= botState.autoMod.maxWarnings) {
+      userWarnings.set(message.author.id, 0);
+      const timeoutMs = botState.autoMod.timeoutHours * 60 * 60 * 1000;
+
+      if (message.webhookId) {
+        // No member behind a webhook to time out — deleting the webhook
+        // itself is the equivalent escalation, and it stops it being
+        // reused to keep bypassing AutoMod after this point.
+        try {
+          const webhooks = await message.channel.fetchWebhooks();
+          const webhook = webhooks.get(message.webhookId);
+          if (webhook) {
+            await webhook.delete(`AutoMod: exceeded warning limit (${result.reason})`);
+            message.channel.send(`⛔ A webhook (**${message.author.tag}**) exceeded the warning limit and has been deleted.`);
+            addAuditLog('WEBHOOK_DELETED', `AutoMod deleted webhook "${message.author.tag}" in #${message.channel.name} after exceeding warnings — ${result.reason}`);
+          } else {
+            console.error('[AUTOMOD] Could not find the offending webhook to delete (already removed?).');
+          }
+        } catch (err) {
+          console.error('[AUTOMOD] Failed to delete abusive webhook:', err.message);
+        }
+      } else {
+        try {
+          const embed = new EmbedBuilder()
+            .setTitle('🛡️ AutoMod Enforcement Notice')
+            .setDescription(`You were automatically timed out in **${message.guild.name}**.`)
+            .addFields(
+              { name: 'Reason', value: result.reason },
+              { name: 'Duration', value: `${botState.autoMod.timeoutHours} Hours` }
+            )
+            .setColor('#ef4444')
+            .setTimestamp();
+          await message.author.send({ embeds: [embed] });
+        } catch (e) {
+          console.log(`Failed to DM user ${message.author.tag}`);
+        }
+
+        if (message.member && message.member.moderatable) {
+          await message.member.timeout(timeoutMs, `AutoMod Limit Reached: ${result.reason}`);
+          if (isRoastTarget) {
+            message.channel.send(`⛔ **${message.author.tag}** just got timed out for ${botState.autoMod.timeoutHours}h. ${roastLine}`);
+          } else {
+            message.channel.send(`⛔ **${message.author.tag}** was timed out for ${botState.autoMod.timeoutHours}h (Exceeded warning limit).`);
+          }
+        } else if (message.member) {
+          // Bot couldn't time them out — role hierarchy or Administrator
+          // permission is blocking it. Say so plainly instead of silently
+          // doing nothing, since this is a Discord platform rule, not a bug.
+          message.channel.send(`⚠️ **${message.author.tag}** exceeded the warning limit, but I don't have permission to timeout them — their role may be positioned above mine, or they have Administrator permission (Discord blocks timing out Admins regardless of role position).`);
+        }
+      }
+    } else if (isRoastTarget) {
+      message.channel.send(`🔥 **${message.author.tag}** — ${roastLine}\n*(Strike ${currentStrikes}/${botState.autoMod.maxWarnings} — Reason: ${result.reason})*`)
+        .then(m => setTimeout(() => m.delete().catch(() => {}), 15000));
+    } else {
+      message.channel.send(`⚠️ **${message.author.tag}**, message removed! Reason: *${result.reason}* [Strike ${currentStrikes}/${botState.autoMod.maxWarnings}]`).then(m => setTimeout(() => m.delete().catch(() => {}), 5000));
+    }
+  } catch (err) {
+    console.error('[AUTOMOD ERROR]', err.message);
+  }
+}
 
 // Helper for sending current state back to client
 function getPayload() {
@@ -1566,6 +1636,23 @@ app.post('/api/aichat/update', (req, res) => {
   saveBotState();
   addAuditLog('AICHAT_CONFIG', 'Updated AI Chat settings.');
   res.json({ success: true, message: 'AI Chat settings saved!', payload: getPayload() });
+});
+
+app.post('/api/counting/update', (req, res) => {
+  const { enabled, channelId } = req.body;
+  if (enabled !== undefined) botState.counting.enabled = !!enabled;
+  if (channelId !== undefined) botState.counting.channelId = channelId || null;
+  saveBotState();
+  addAuditLog('COUNTING_CONFIG', 'Updated Counting Channel settings.');
+  res.json({ success: true, message: 'Counting settings saved!', payload: getPayload() });
+});
+
+app.post('/api/counting/reset', (req, res) => {
+  botState.counting.currentCount = 0;
+  botState.counting.lastUserId = null;
+  saveBotState();
+  addAuditLog('COUNTING_RESET', 'Counting reset to 0 from the dashboard.');
+  res.json({ success: true, message: 'Count reset to 0!', payload: getPayload() });
 });
 
 // 3E. UPDATE WELCOME/GOODBYE CONFIG
